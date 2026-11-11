@@ -13,10 +13,13 @@ const ROBOTS = "User-agent: *\nDisallow: /\n";
 
 const isHtml = (key: string) => /\.html?$/i.test(key);
 
-const contentRange = (range: R2Range, size: number) => {
-  const offset = "suffix" in range ? size - range.suffix : (range.offset ?? 0);
-  const length = "length" in range && range.length !== undefined ? range.length : size - offset;
-  return `bytes ${offset}-${offset + length - 1}/${size}`;
+const contentRange = (header: string, size: number) => {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match || (match[1] === "" && match[2] === "")) return undefined;
+  const [, first, last] = match;
+  const start = first === "" ? Math.max(size - Number(last), 0) : Number(first);
+  const end = first === "" || last === "" ? size - 1 : Math.min(Number(last), size - 1);
+  return `bytes ${start}-${end}/${size}`;
 };
 
 const page = (body: string, contentType: string) =>
@@ -46,11 +49,11 @@ const serveObject = async ({ request, env, url }: { request: Request; env: Env; 
 
   if (!("body" in obj)) return new Response(null, { status: 304, headers });
 
-  const ranged = obj.range !== undefined && request.headers.has("range");
-  if (ranged && obj.range) headers.set("content-range", contentRange(obj.range, obj.size));
+  const range = obj.range && contentRange(request.headers.get("range") ?? "", obj.size);
+  if (range) headers.set("content-range", range);
 
   return new Response(request.method === "HEAD" ? null : obj.body, {
-    status: ranged ? 206 : 200,
+    status: range ? 206 : 200,
     headers,
   });
 };

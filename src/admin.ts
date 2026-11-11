@@ -1,4 +1,5 @@
 import { JUNK_NS, META_FILE, type ShareMeta } from "../skills/share/scripts/meta.ts";
+import { crawlablePrefixes, isCrawlable } from "./crawl.ts";
 import type { Env } from "./worker.ts";
 
 interface ShareRow {
@@ -6,6 +7,7 @@ interface ShareRow {
   files: number;
   bytes: number;
   meta: ShareMeta | undefined;
+  crawlable: boolean;
 }
 
 const timingSafeEqual = (a: string, b: string) => {
@@ -39,7 +41,7 @@ const listAll = async (bucket: R2Bucket) => {
 };
 
 const collectShares = async (bucket: R2Bucket) => {
-  const objects = await listAll(bucket);
+  const [objects, open] = await Promise.all([listAll(bucket), crawlablePrefixes(bucket)]);
   const prefixes = objects
     .filter((o) => o.key.endsWith(`/${META_FILE}`))
     .map((o) => o.key.slice(0, -META_FILE.length));
@@ -53,6 +55,7 @@ const collectShares = async (bucket: R2Bucket) => {
         files: inside.length,
         bytes: inside.reduce((sum, o) => sum + o.size, 0),
         meta,
+        crawlable: isCrawlable(open, prefix),
       };
     })
   );
@@ -74,7 +77,7 @@ const renderRow = (row: ShareRow) => {
   const href = `/${row.prefix}${entry}`;
   const slug = row.prefix.split("/").at(-2) ?? row.prefix;
   return `<tr>
-    <td><a href="${escapeHtml(href)}">${escapeHtml(row.meta?.title ?? slug)}</a><div class="dim">${escapeHtml(slug)}</div></td>
+    <td><a href="${escapeHtml(href)}">${escapeHtml(row.meta?.title ?? slug)}</a><div class="dim">${escapeHtml(slug)}${row.crawlable ? " · robots: allow" : ""}</div></td>
     <td class="num">${row.files}</td>
     <td class="num">${formatBytes(row.bytes)}</td>
     <td>${escapeHtml(row.meta?.updatedAt.slice(0, 10) ?? "")}</td>

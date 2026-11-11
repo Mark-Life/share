@@ -4,7 +4,7 @@ import { homedir, hostname } from "node:os";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { S3Client } from "bun";
-import { JUNK_NS, META_FILE, type ShareMeta } from "./meta.ts";
+import { CRAWL_PREFIX, JUNK_NS, META_FILE, ROBOTS_VALUES, type ShareMeta } from "./meta.ts";
 
 const ENV_FILE = join(homedir(), ".agents", ".env.local");
 const ENV_KEYS = [
@@ -19,6 +19,7 @@ const CONCURRENCY = 8;
 const SUFFIX_LENGTH = 4;
 
 type EnvKey = (typeof ENV_KEYS)[number];
+type Robots = (typeof ROBOTS_VALUES)[number];
 type Prefix = string & { __brand: "Prefix" };
 
 const fail = (message: string): never => {
@@ -175,6 +176,14 @@ const listKeys = async ({ client, prefix }: { client: Client; prefix: string }) 
   return objects;
 };
 
+const parseRobots = (value: string | undefined) => {
+  if (value === undefined) return undefined;
+  if (!(ROBOTS_VALUES as readonly string[]).includes(value)) {
+    fail(`invalid --robots "${value}": use ${ROBOTS_VALUES.join(" or ")}`);
+  }
+  return value as Robots;
+};
+
 const readMeta = async ({ client, prefix }: { client: Client; prefix: string }) => {
   const res = await client.get(`${prefix}${META_FILE}`);
   return res ? ((await res.json()) as ShareMeta) : undefined;
@@ -189,6 +198,7 @@ const put = async ({
   to,
   title,
   exact,
+  robots,
 }: {
   client: Client;
   config: Record<EnvKey, string>;
@@ -198,6 +208,7 @@ const put = async ({
   to: string | undefined;
   title: string | undefined;
   exact: boolean;
+  robots: Robots | undefined;
 }) => {
   if (inputs.length === 0) fail("put needs at least one file or directory");
   if (to && (ns || name)) fail("--to replaces an existing share; do not combine it with --ns or --name");
@@ -228,6 +239,11 @@ const put = async ({
     (o) => client.delete(o.key)
   );
 
+  // `--to` keeps the share's robots setting unless `--robots` overrides it
+  const crawlable = robots ? robots === "allow" : (previous?.crawlable ?? false);
+  if (crawlable) await client.put({ key: `${CRAWL_PREFIX}${prefix.slice(0, -1)}`, body: "", type: "text/plain" });
+  else if (previous?.crawlable) await client.delete(`${CRAWL_PREFIX}${prefix.slice(0, -1)}`);
+
   const now = new Date().toISOString();
   const meta: ShareMeta = {
     title: title ?? previous?.title ?? firstInput,
@@ -236,6 +252,7 @@ const put = async ({
     host: hostname().replace(/\.local$/, ""),
     createdAt: previous?.createdAt ?? now,
     updatedAt: now,
+    ...(crawlable ? { crawlable } : {}),
   };
   await client.put({ key: `${prefix}${META_FILE}`, body: JSON.stringify(meta, null, 2), type: "application/json" });
 
@@ -287,18 +304,46 @@ const rm = async ({ client, ref }: { client: Client; ref: string | undefined }) 
   // meta goes last so a failed run still shows up in `ls` and can be retried
   const [meta, rest] = [objects.filter((o) => o.key.endsWith(META_FILE)), objects.filter((o) => !o.key.endsWith(META_FILE))];
   await runPool(rest, (o) => client.delete(o.key));
+  await client.delete(`${CRAWL_PREFIX}${prefix.slice(0, -1)}`);
   await runPool(meta, (o) => client.delete(o.key));
   console.log(`deleted ${ref} (${objects.length} objects)`);
 };
 
+/** Opens or closes a namespace or share to crawlers; with no path, lists what is open. */
+const robotsCmd = async ({ client, path, value }: { client: Client; path: string | undefined; value: Robots | undefined }) => {
+  if (!path) {
+    const open = await listKeys({ client, prefix: CRAWL_PREFIX });
+    for (const o of open) console.log(o.key.slice(CRAWL_PREFIX.length));
+    return;
+  }
+  if (!value) fail(`robots needs allow or deny: share robots ${path} allow`);
+  const clean = parseNamespace(path);
+  const marker = `${CRAWL_PREFIX}${clean}`;
+  if (value === "allow") await client.put({ key: marker, body: "", type: "text/plain" });
+  else await client.delete(marker);
+
+  // keep a share's own flag in step, so a later `put --to` inherits it
+  const prefix = `${clean}/` as Prefix;
+  const meta = await readMeta({ client, prefix });
+  if (meta) {
+    const { crawlable: _, ...rest } = meta;
+    const next = value === "allow" ? { ...rest, crawlable: true } : rest;
+    await client.put({ key: `${prefix}${META_FILE}`, body: JSON.stringify(next, null, 2), type: "application/json" });
+  }
+  console.log(`${clean}/: robots ${value}`);
+};
+
 const HELP = `share: publish files and folders to a public URL
 
-  share put <path...> [--ns <namespace>] [--name <slug>] [--title <text>] [--exact]
+  share put <path...> [--ns <namespace>] [--name <slug>] [--title <text>] [--exact] [--robots allow|deny]
   share put <path...> --to <namespace>/<slug>      replace an existing share, same URL
   share ls [namespace] [--json]
   share rm <namespace>/<slug>
+  share robots [<namespace>|<namespace>/<slug> allow|deny]   open a whole namespace or one share to crawlers; no args lists what is open
 
 --exact drops the random suffix: guessable URL, fails if the slug is taken.
+--robots allow opens the share to crawlers (link previews, search). Default deny;
+  --to keeps the share's current setting.
 --ns defaults to "${JUNK_NS}", which is deleted after 30 days.
 Global: --env <path> reads credentials from another env file.`;
 
@@ -311,6 +356,7 @@ const main = async () => {
       to: { type: "string" },
       title: { type: "string" },
       exact: { type: "boolean", default: false },
+      robots: { type: "string" },
       json: { type: "boolean", default: false },
       env: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
@@ -324,9 +370,11 @@ const main = async () => {
 
   switch (command) {
     case "put":
-      return put({ client, config, inputs: args, ns: values.ns, name: values.name, to: values.to, title: values.title, exact: values.exact });
+      return put({ client, config, inputs: args, ns: values.ns, name: values.name, to: values.to, title: values.title, exact: values.exact, robots: parseRobots(values.robots) });
     case "ls":
       return ls({ client, config, filter: args[0], json: values.json });
+    case "robots":
+      return robotsCmd({ client, path: args[0], value: parseRobots(args[1]) });
     case "rm":
       return rm({ client, ref: args[0] });
     default:

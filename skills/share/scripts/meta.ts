@@ -7,9 +7,19 @@ export interface ShareMeta {
   host: string;
   createdAt: string;
   updatedAt: string;
+  /** Open to crawlers: listed as `Allow` in robots.txt, served without `noindex`. */
+  crawlable?: boolean;
 }
 
 export const META_FILE = "_meta.json";
+
+/**
+ * `_crawl/<ns>/<slug>` (no trailing slash) is an empty marker for each crawlable share. The Worker
+ * lists these to build robots.txt, so it never reads every `_meta.json`.
+ */
+export const CRAWL_PREFIX = "_crawl/";
+
+export const ROBOTS_VALUES = ["allow", "deny"] as const;
 
 /** Namespace that the bucket lifecycle rule empties after 30 days. */
 export const JUNK_NS = "junk";

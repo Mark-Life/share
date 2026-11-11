@@ -10,6 +10,7 @@ bun skills/share/scripts/share.ts put ./demo --ns myrepo/demos
 ## How it works
 
 - Keys are `<namespace>/<slug>-<random4>/<file>`, or `<namespace>/<slug>/<file>` with `put --exact`. A `_meta.json` in each prefix marks it as a share.
+- `robots.txt` disallows everything except shares put with `--robots allow` and namespaces opened with `share robots`. `share robots <ns> allow` opens a whole namespace the same way. Each open path has an empty `_crawl/<path>` marker, and the Worker builds `Allow` lines from those markers. Files outside them get `x-robots-tag: noindex`.
 - `GET /<path>/` serves `index.html`; `/<path>` redirects to `/<path>/` when it is a folder. HTML is `no-cache`, other files are cached for an hour. Byte ranges work, so videos seek.
 - `/_admin` lists every share by namespace, behind basic auth (any user, `SHARE_ADMIN_PASSWORD` as password).
 - An R2 lifecycle rule deletes everything under `junk/` after 30 days.

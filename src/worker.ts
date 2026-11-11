@@ -1,5 +1,6 @@
-import { META_FILE } from "../skills/share/scripts/meta.ts";
+import { CRAWL_PREFIX, META_FILE } from "../skills/share/scripts/meta.ts";
 import { handleAdmin } from "./admin.ts";
+import { crawlablePrefixes, isCrawlable } from "./crawl.ts";
 import { FAVICON_SVG, LANDING_HTML } from "./landing.ts";
 
 export interface Env {
@@ -9,7 +10,10 @@ export interface Env {
 
 const HTML_CACHE = "no-cache";
 const ASSET_CACHE = "public, max-age=3600";
-const ROBOTS = "User-agent: *\nDisallow: /\n";
+const ROBOTS_CACHE = "public, max-age=300";
+/** Everything is closed except crawlable shares; the longer `Allow` wins over `Disallow: /`. */
+const robotsTxt = (prefixes: string[]) =>
+  ["User-agent: *", ...prefixes.toSorted().map((p) => `Allow: /${p}`), "Disallow: /", ""].join("\n");
 
 const isHtml = (key: string) => /\.html?$/i.test(key);
 
@@ -29,7 +33,7 @@ const notFound = () => new Response("Not found", { status: 404 });
 
 const serveObject = async ({ request, env, url }: { request: Request; env: Env; url: URL }) => {
   const key = decodeURIComponent(url.pathname.slice(1));
-  if (key === "" || key.split("/").pop() === META_FILE) return notFound();
+  if (key === "" || key.startsWith(CRAWL_PREFIX) || key.split("/").pop() === META_FILE) return notFound();
 
   const target = key.endsWith("/") ? `${key}index.html` : key;
   const obj = await env.BUCKET.get(target, { range: request.headers, onlyIf: request.headers });
@@ -45,7 +49,8 @@ const serveObject = async ({ request, env, url }: { request: Request; env: Env; 
   headers.set("etag", obj.httpEtag);
   headers.set("cache-control", isHtml(target) ? HTML_CACHE : ASSET_CACHE);
   headers.set("accept-ranges", "bytes");
-  headers.set("x-robots-tag", "noindex");
+  const prefixes = await crawlablePrefixes(env.BUCKET);
+  if (!isCrawlable(prefixes, target)) headers.set("x-robots-tag", "noindex");
 
   if (!("body" in obj)) return new Response(null, { status: 304, headers });
 
@@ -64,7 +69,10 @@ export default {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method not allowed", { status: 405 });
     }
-    if (url.pathname === "/robots.txt") return new Response(ROBOTS);
+    if (url.pathname === "/robots.txt") {
+      const body = robotsTxt(await crawlablePrefixes(env.BUCKET));
+      return new Response(body, { headers: { "content-type": "text/plain", "cache-control": ROBOTS_CACHE } });
+    }
     if (url.pathname === "/") return page(LANDING_HTML, "text/html; charset=utf-8");
     if (url.pathname === "/favicon.svg") return page(FAVICON_SVG, "image/svg+xml");
     if (url.pathname === "/_admin") return handleAdmin({ request, env, url });

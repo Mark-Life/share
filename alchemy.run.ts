@@ -1,6 +1,5 @@
 import * as Alchemy from "alchemy";
-import * as Cloudflare from "alchemy/Cloudflare";
-import * as Config from "effect/Config";
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Effect from "effect/Effect";
 import { ADMIN_PATH, JUNK_NS } from "./skills/share/scripts/meta.ts";
 
@@ -25,12 +24,26 @@ export default Alchemy.Stack(
       ],
     });
 
+    const team = yield* Cloudflare.Access.Organization("Team", {
+      authDomain: "mark-life.cloudflareaccess.com",
+      name: "mark-life",
+    });
+
+    // "Log in with Cloudflare", limited to members of this account.
+    const cloudflareLogin = yield* Cloudflare.Access.IdentityProvider("CloudflareLogin", {
+      type: "cloudflare",
+      name: "Cloudflare",
+      config: { restrictToAccountMembers: true },
+    });
+
     // Login wall for the admin page only; shares stay public.
     const admin = yield* Cloudflare.Access.Application("Admin", {
       type: "self_hosted",
       name: "share admin",
       domain: `${DOMAIN}/${ADMIN_PATH}`,
       sessionDuration: "720h",
+      allowedIdps: [cloudflareLogin.identityProviderId],
+      autoRedirectToIdentity: true,
       policies: [
         {
           name: "Cloudflare account members",
@@ -51,7 +64,7 @@ export default Alchemy.Stack(
       env: {
         BUCKET: bucket,
         ACCESS_AUD: admin.aud,
-        ACCESS_TEAM_DOMAIN: Config.String("SHARE_ACCESS_TEAM_DOMAIN"),
+        ACCESS_TEAM_DOMAIN: team.authDomain,
       },
     });
 

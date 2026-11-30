@@ -19,12 +19,10 @@ bun skills/share/scripts/share.ts put ./demo --ns myrepo/demos
 
 ```bash
 bun install
-SHARE_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com bun run deploy   # alchemy deploy --stage prod
+bun run deploy   # alchemy deploy --stage prod
 ```
 
-State lives in Cloudflare (`Cloudflare.state()`), so any machine logged in with `alchemy profile` can deploy.
-
-The account needs Zero Trust turned on, with the Cloudflare login method (Zero Trust → Integrations → Identity providers). New Zero Trust setups add it by default. `SHARE_ACCESS_TEAM_DOMAIN` is the team domain from Zero Trust → Settings.
+State lives in Cloudflare (`Cloudflare.state()`), so any machine logged in with `alchemy profile` can deploy. The stack also owns the Zero Trust team (`mark-life.cloudflareaccess.com`) and its Cloudflare login method.
 
 ## Agent skill
 

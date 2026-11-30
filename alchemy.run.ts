@@ -27,6 +27,8 @@ export default Alchemy.Stack(
     const team = yield* Cloudflare.Access.Organization("Team", {
       authDomain: "mark-life.cloudflareaccess.com",
       name: "mark-life",
+      // Alchemy sends `false` when unset; accounts created after 2026-10-05 reject it.
+      strictServiceTokenAuth: true,
     });
 
     // "Log in with Cloudflare", limited to members of this account.

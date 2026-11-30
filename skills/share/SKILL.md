@@ -34,7 +34,7 @@ Pick the namespace from what the share is for. Lowercase segments only:
 
 ## Credentials
 
-`SHARE_URL`, `SHARE_S3_ENDPOINT`, `SHARE_BUCKET`, `SHARE_ACCESS_KEY_ID` and `SHARE_SECRET_ACCESS_KEY` come from `~/.agents/.env.local`, overridden by the process environment or `--env <path>`. If the CLI says they must be set, report it as a setup gap and stop. Keep the keys out of chat, logs, and files you write. The user browses all shares at `/_admin`.
+`SHARE_URL`, `SHARE_S3_ENDPOINT`, `SHARE_BUCKET`, `SHARE_ACCESS_KEY_ID` and `SHARE_SECRET_ACCESS_KEY` come from `~/.agents/.env.local`, overridden by the process environment or `--env <path>`. If the CLI says they must be set, report it as a setup gap and stop. Keep the keys out of chat, logs, and files you write. The user browses all shares at `/admin`. The `admin` namespace is reserved for it.
 
 ## Guardrails
 

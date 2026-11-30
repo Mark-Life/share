@@ -1,4 +1,5 @@
 import { JUNK_NS, META_FILE, type ShareMeta } from "../skills/share/scripts/meta.ts";
+import { accessUser } from "./access.ts";
 import { crawlablePrefixes, isCrawlable } from "./crawl.ts";
 import type { Env } from "./worker.ts";
 
@@ -9,25 +10,6 @@ interface ShareRow {
   meta: ShareMeta | undefined;
   crawlable: boolean;
 }
-
-const timingSafeEqual = (a: string, b: string) => {
-  const enc = new TextEncoder();
-  const [x, y] = [enc.encode(a), enc.encode(b)];
-  return x.byteLength === y.byteLength && crypto.subtle.timingSafeEqual(x, y);
-};
-
-const unauthorized = () =>
-  new Response("Unauthorized", {
-    status: 401,
-    headers: { "www-authenticate": 'Basic realm="share admin"' },
-  });
-
-const isAuthorized = (request: Request, password: string) => {
-  const header = request.headers.get("authorization") ?? "";
-  if (!header.startsWith("Basic ")) return false;
-  const decoded = atob(header.slice("Basic ".length));
-  return timingSafeEqual(decoded.slice(decoded.indexOf(":") + 1), password);
-};
 
 const listAll = async (bucket: R2Bucket) => {
   const objects: R2Object[] = [];
@@ -85,7 +67,7 @@ const renderRow = (row: ShareRow) => {
   </tr>`;
 };
 
-const renderPage = (rows: ShareRow[]) => {
+const renderPage = ({ rows, user }: { rows: ShareRow[]; user: string }) => {
   const groups = Map.groupBy(rows, (r) => namespaceOf(r.prefix));
   const sections = [...groups.keys()]
     .sort()
@@ -107,13 +89,14 @@ h2{margin-top:2rem;font-size:1rem}table{width:100%;border-collapse:collapse}
 td,th{padding:.4rem .5rem;border-bottom:1px solid #eee;text-align:left;vertical-align:top}
 .num{text-align:right}.dim{color:#888;font-size:12px}a{color:#0645ad}
 @media(prefers-color-scheme:dark){body{background:#111;color:#ddd}td,th{border-color:#333}a{color:#8ab4f8}}
-</style></head><body><h1>share</h1><p class="dim">${rows.length} shares</p>${sections || "<p>No shares yet.</p>"}</body></html>`;
+</style></head><body><h1>share</h1><p class="dim">${rows.length} shares · ${escapeHtml(user)} · <a href="/cdn-cgi/access/logout">log out</a></p>${sections || "<p>No shares yet.</p>"}</body></html>`;
 };
 
 export const handleAdmin = async ({ request, env }: { request: Request; env: Env; url: URL }) => {
-  if (!isAuthorized(request, env.ADMIN_PASSWORD)) return unauthorized();
+  const user = await accessUser({ request, env });
+  if (user === undefined) return new Response("Forbidden", { status: 403 });
   const rows = await collectShares(env.BUCKET);
-  return new Response(renderPage(rows), {
+  return new Response(renderPage({ rows, user }), {
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
   });
 };

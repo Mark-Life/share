@@ -1,10 +1,10 @@
 import * as Alchemy from "alchemy";
-import * as Cloudflare from "alchemy/Cloudflare";
-import * as Config from "effect/Config";
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Effect from "effect/Effect";
-import { JUNK_NS } from "./skills/share/scripts/meta.ts";
+import { ADMIN_PATH, JUNK_NS } from "./skills/share/scripts/meta.ts";
 
 const JUNK_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+const DOMAIN = "share.mark-life.com";
 
 export default Alchemy.Stack(
   "share",
@@ -24,14 +24,47 @@ export default Alchemy.Stack(
       ],
     });
 
+    const team = yield* Cloudflare.Access.Organization("Team", {
+      authDomain: "mark-life.cloudflareaccess.com",
+      name: "mark-life",
+    });
+
+    // "Log in with Cloudflare", limited to members of this account.
+    const cloudflareLogin = yield* Cloudflare.Access.IdentityProvider("CloudflareLogin", {
+      type: "cloudflare",
+      name: "Cloudflare",
+      config: { restrictToAccountMembers: true },
+    });
+
+    // Login wall for the admin page only; shares stay public.
+    const admin = yield* Cloudflare.Access.Application("Admin", {
+      type: "self_hosted",
+      name: "share admin",
+      domain: `${DOMAIN}/${ADMIN_PATH}`,
+      sessionDuration: "720h",
+      allowedIdps: [cloudflareLogin.identityProviderId],
+      autoRedirectToIdentity: true,
+      policies: [
+        {
+          name: "Cloudflare account members",
+          decision: "allow",
+          // `{}` matches members of the account this app lives in
+          include: [{ cloudflareAccountMember: {} }],
+        },
+      ],
+    });
+
     const worker = yield* Cloudflare.Worker("Worker", {
       name: "share",
       main: "./src/worker.ts",
-      domain: "share.mark-life.com",
+      domain: DOMAIN,
+      // `*.workers.dev` would serve the admin page without the login wall.
+      workersDev: false,
       compatibility: { date: "2026-10-01" },
       env: {
         BUCKET: bucket,
-        ADMIN_PASSWORD: Config.Redacted("SHARE_ADMIN_PASSWORD"),
+        ACCESS_AUD: admin.aud,
+        ACCESS_TEAM_DOMAIN: team.authDomain,
       },
     });
 

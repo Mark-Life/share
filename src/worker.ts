@@ -1,11 +1,14 @@
-import { CRAWL_PREFIX, META_FILE } from "../skills/share/scripts/meta.ts";
+import { ADMIN_PATH, CRAWL_PREFIX, META_FILE } from "../skills/share/scripts/meta.ts";
 import { handleAdmin } from "./admin.ts";
 import { crawlablePrefixes, isCrawlable } from "./crawl.ts";
 import { FAVICON_SVG, LANDING_HTML } from "./landing.ts";
 
 export interface Env {
   BUCKET: R2Bucket;
-  ADMIN_PASSWORD: string;
+  /** Audience tag of the Access application that guards the admin page. */
+  ACCESS_AUD: string;
+  /** Zero Trust team domain, e.g. `acme.cloudflareaccess.com`. */
+  ACCESS_TEAM_DOMAIN: string;
 }
 
 const HTML_CACHE = "no-cache";
@@ -75,7 +78,9 @@ export default {
     }
     if (url.pathname === "/") return page(LANDING_HTML, "text/html; charset=utf-8");
     if (url.pathname === "/favicon.svg") return page(FAVICON_SVG, "image/svg+xml");
-    if (url.pathname === "/_admin") return handleAdmin({ request, env, url });
+    if (url.pathname === `/${ADMIN_PATH}` || url.pathname === `/${ADMIN_PATH}/`) {
+      return handleAdmin({ request, env, url });
+    }
     return serveObject({ request, env, url });
   },
 } satisfies ExportedHandler<Env>;

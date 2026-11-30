@@ -21,5 +21,8 @@ export const CRAWL_PREFIX = "_crawl/";
 
 export const ROBOTS_VALUES = ["allow", "deny"] as const;
 
+/** First path segment of the admin page. Cloudflare Access guards it, so no share may use it. */
+export const ADMIN_PATH = "admin";
+
 /** Namespace that the bucket lifecycle rule empties after 30 days. */
 export const JUNK_NS = "junk";

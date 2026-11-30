@@ -4,7 +4,7 @@ import { homedir, hostname } from "node:os";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { S3Client } from "bun";
-import { CRAWL_PREFIX, JUNK_NS, META_FILE, ROBOTS_VALUES, type ShareMeta } from "./meta.ts";
+import { ADMIN_PATH, CRAWL_PREFIX, JUNK_NS, META_FILE, ROBOTS_VALUES, type ShareMeta } from "./meta.ts";
 
 const ENV_FILE = join(homedir(), ".agents", ".env.local");
 const ENV_KEYS = [
@@ -96,6 +96,7 @@ const parseNamespace = (ns: string) => {
   if (!/^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*$/.test(clean)) {
     fail(`invalid namespace "${ns}": use lowercase segments like "thinkrail/pr"`);
   }
+  if (clean.split("/")[0] === ADMIN_PATH) fail(`namespace "${ADMIN_PATH}" is reserved for the admin page`);
   return clean;
 };
 

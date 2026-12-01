@@ -1,0 +1,92 @@
+/* Darkroom palette from andrey-markin.com: warm paper, near-black ink, sage accent. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-selection: var(--selection);
+  --color-selection-foreground: var(--selection-foreground);
+  --color-stripe: var(--stripe);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+:root {
+  --background: #f3efea;
+  --foreground: #191513;
+  --card: color-mix(in oklab, var(--foreground) 4%, var(--background));
+  --popover: #f3efea;
+  --popover-foreground: #191513;
+  --primary: #3d6a4d;
+  --primary-foreground: #f3efea;
+  --secondary: color-mix(in oklab, var(--foreground) 8%, var(--background));
+  --muted: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  --muted-foreground: color-mix(in oklab, var(--foreground) 62%, var(--background));
+  --accent: color-mix(in oklab, var(--primary) 12%, var(--background));
+  --destructive: oklch(0.58 0.2 27);
+  --warning: oklch(0.62 0.15 70);
+  --border: color-mix(in oklab, var(--foreground) 14%, transparent);
+  --input: color-mix(in oklab, var(--foreground) 24%, transparent);
+  --ring: var(--primary);
+  --sidebar: color-mix(in oklab, var(--foreground) 5%, var(--background));
+  --sidebar-accent: color-mix(in oklab, var(--foreground) 10%, var(--background));
+  /* selection fill: sage, like the website's primary */
+  --selection: var(--primary);
+  --selection-foreground: #f3efea;
+  --stripe: color-mix(in oklab, var(--foreground) 3%, var(--background));
+  --radius: 0.5rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #141110;
+    --foreground: #eee6dc;
+    --popover: #1c1817;
+    --popover-foreground: #eee6dc;
+    --primary: #a3ccaa;
+    --primary-foreground: #141110;
+    --selection: #3d6a4d;
+    --selection-foreground: #f3efea;
+    --warning: oklch(0.78 0.13 75);
+    --stripe: color-mix(in oklab, var(--foreground) 3%, var(--background));
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body {
+    @apply h-full bg-background text-foreground font-sans antialiased;
+  }
+  /* 13px at the default 16px, and it still follows the user's font size setting */
+  html {
+    font-size: 81.25%;
+  }
+  #app {
+    height: 100%;
+  }
+  [popover]:not(:popover-open),
+  [popover]:not(:popover-open)::backdrop {
+    display: none;
+  }
+}

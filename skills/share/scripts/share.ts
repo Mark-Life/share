@@ -4,7 +4,7 @@ import { homedir, hostname } from "node:os";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { S3Client } from "bun";
-import { ADMIN_PATH, CRAWL_PREFIX, JUNK_NS, META_FILE, ROBOTS_VALUES, type ShareMeta } from "./meta.ts";
+import { ADMIN_PATH, CRAWL_PREFIX, JUNK_NS, META_FILE, publicPath, ROBOTS_VALUES, type ShareMeta } from "./meta.ts";
 
 const ENV_FILE = join(homedir(), ".agents", ".env.local");
 const ENV_KEYS = [
@@ -108,9 +108,7 @@ const parsePrefix = (ref: string) => {
 };
 
 const shareUrl = ({ base, prefix, entry }: { base: string; prefix: Prefix; entry: string }) =>
-  `${base.replace(/\/+$/, "")}/${prefix.split("/").map(encodeURIComponent).join("/")}${
-    entry === "index.html" ? "" : entry.split("/").map(encodeURIComponent).join("/")
-  }`;
+  `${base.replace(/\/+$/, "")}${publicPath(prefix, entry)}`;
 
 const walk = async (dir: string): Promise<string[]> => {
   const entries = await readdir(dir, { withFileTypes: true });

@@ -12,15 +12,17 @@ bun skills/share/scripts/share.ts put ./demo --ns myrepo/demos
 - Keys are `<namespace>/<slug>-<random4>/<file>`, or `<namespace>/<slug>/<file>` with `put --exact`. A `_meta.json` in each prefix marks it as a share.
 - `robots.txt` disallows everything except shares put with `--robots allow` and namespaces opened with `share robots`. `share robots <ns> allow` opens a whole namespace the same way. Each open path has an empty `_crawl/<path>` marker, and the Worker builds `Allow` lines from those markers. Files outside them get `x-robots-tag: noindex`.
 - `GET /<path>/` serves `index.html`; `/<path>` redirects to `/<path>/` when it is a folder. HTML is `no-cache`, other files are cached for an hour. Byte ranges work, so videos seek.
-- `/admin` lists every share by namespace. Cloudflare Access guards it: you log in with your Cloudflare account, and only members of the account get in. The Worker also checks the token Access signs, and `workers.dev` is off, so nothing reaches the page around Access. The `admin` namespace is reserved.
+- `/admin` is a read-only file browser in the style of macOS Finder: list view with folders that expand inline, column view, sortable columns, Quick Look (Space), copy URL (Cmd+C) and open in a new tab (Enter). Shares show their title, a badge and their robots state. Cloudflare Access guards it: you log in with your Cloudflare account, and only members of the account get in. The Worker also checks the token Access signs on every `/admin` path, the app's JS and its JSON API included, and `workers.dev` is off, so nothing reaches the admin around Access. The `admin` namespace is reserved.
 - An R2 lifecycle rule deletes everything under `junk/` after 30 days.
 
 ## Deploy
 
 ```bash
 bun install
-bun run deploy   # alchemy deploy --stage prod
+bun run deploy   # builds the admin app, then alchemy deploy --stage prod
 ```
+
+Checks: `bun run typecheck` and `bun run test`. The admin app lives in `admin/` (Effect UI, Vite, Tailwind); `bun run build:admin` empties `dist/` and writes the app to `dist/admin`, which the Worker serves as static assets after the Access check.
 
 State lives in Cloudflare (`Cloudflare.state()`), so any machine logged in with `alchemy profile` can deploy. The stack also owns the Zero Trust team (`mark-life.cloudflareaccess.com`) and its Cloudflare login method.
 

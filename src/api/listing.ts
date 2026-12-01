@@ -1,0 +1,71 @@
+import { ADMIN_PATH, encodeSegments, publicPath } from "../../skills/share/scripts/meta.ts";
+import { isCrawlable } from "../robots.ts";
+import { nameOf, WORKER_FILES } from "./paths.ts";
+import type { BucketIndex, FolderNode, IndexedFile } from "./index.ts";
+import type { Entry, Folder, File, Listing, Robots } from "./schema.ts";
+
+const SHADOWED_ROOT: ReadonlySet<string> = new Set(Object.values(WORKER_FILES));
+
+const encodePath = (key: string) => `/${encodeSegments(key)}`;
+
+/** True when a public URL can reach `key`: not shadowed by a Worker route, no `.`, `..` or empty segment. */
+export const isReachable = (key: string) => {
+  const segments = (key.endsWith("/") ? key.slice(0, -1) : key).split("/");
+  if (segments[0] === ADMIN_PATH) return false;
+  if (segments.length === 1 && SHADOWED_ROOT.has(key)) return false;
+  return segments.every((s) => s !== "" && s !== "." && s !== "..");
+};
+
+const robotsOf = (crawl: readonly string[], key: string): Robots => {
+  if (key.endsWith("/") && crawl.includes(key)) return "allow";
+  return isCrawlable(crawl, key) ? "inherited" : "deny";
+};
+
+const folderUrl = (node: FolderNode) => {
+  if (!isReachable(node.key)) return null;
+  if (node.share?.metaValid) return publicPath(node.key, node.share.entry);
+  return node.hasIndexHtml ? encodePath(node.key) : null;
+};
+
+const toFolder = (index: BucketIndex, node: FolderNode): Folder => ({
+  _tag: "Folder",
+  key: node.key,
+  name: nameOf(node.key),
+  url: folderUrl(node),
+  files: node.files,
+  bytes: node.bytes,
+  modified: node.modified,
+  robots: robotsOf(index.crawl, node.key),
+  share: node.share,
+});
+
+const toFile = (index: BucketIndex, file: IndexedFile): File => ({
+  _tag: "File",
+  key: file.key,
+  name: nameOf(file.key),
+  url: isReachable(file.key) ? encodePath(file.key) : null,
+  size: file.size,
+  modified: file.modified,
+  contentType: file.contentType,
+  robots: robotsOf(index.crawl, file.key),
+});
+
+/** A folder shows when it holds a visible file or a share, at any depth. */
+const isVisible = (node: FolderNode) => node.files > 0 || node.shares > 0;
+
+export const isValidPrefix = (prefix: string) => prefix === "" || prefix.endsWith("/");
+
+export const childrenOf = (index: BucketIndex, prefix: string): Omit<Listing, "email"> | undefined => {
+  const node = index.folders.get(prefix);
+  if (!node || (prefix !== "" && !isVisible(node))) return undefined;
+  const folders = Array.from(node.folders, (key) => index.folders.get(key))
+    .filter((child): child is FolderNode => child !== undefined && isVisible(child))
+    .map((child) => toFolder(index, child));
+  const entries: Entry[] = [...folders, ...node.items.map((file) => toFile(index, file))];
+  return {
+    prefix,
+    folder: prefix === "" ? null : toFolder(index, node),
+    entries,
+    indexedAt: index.indexedAt,
+  };
+};

@@ -97,8 +97,10 @@ export const QuickLook = (
     .on("cancel", BrowserMessage.ClosedQuickLook())
     .on("close", BrowserMessage.ClosedQuickLook())
     .on("keydown", keyMessage(typing), { preventDefault: true })
+    // content only while open: a closed dialog would still load the file on every selection change
     .children(
-      entry &&
+      open &&
+        entry &&
         h.div.class("flex h-full flex-col").children(
           h.header.class("flex h-9 shrink-0 items-center gap-2 border-b px-3").children(
             EntryIcon(h, entry, false),

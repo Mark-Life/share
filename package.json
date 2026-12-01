@@ -15,6 +15,7 @@
     "@cloudflare/workers-types": "^5.20261023.1",
     "@effect/platform-bun": "^4.1.4",
     "@effect/platform-node": "^4.1.4",
+    "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@dec1ca9",
     "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "latest",
     "tailwindcss": "^4.3.5",

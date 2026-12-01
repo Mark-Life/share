@@ -5,6 +5,8 @@ import { ADMIN_PATH, JUNK_NS } from "./skills/share/scripts/meta.ts";
 
 const JUNK_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 const DOMAIN = "share.mark-life.com";
+/** Hashed admin bundles never change; the gate adds CSP and noindex to every admin response. */
+const ADMIN_ASSET_HEADERS = `/${ADMIN_PATH}/assets/*\n  Cache-Control: private, max-age=31536000, immutable\n`;
 
 export default Alchemy.Stack(
   "share",
@@ -63,6 +65,16 @@ export default Alchemy.Stack(
       // `*.workers.dev` would serve the admin page without the login wall.
       workersDev: false,
       compatibility: { date: "2026-10-01" },
+      // `dist/` holds only `admin/`, so public paths never match an asset. The Worker runs first on
+      // `/admin*` and checks the Access token before it serves the app, its JS or the API.
+      assets: {
+        directory: "./dist",
+        htmlHandling: "auto-trailing-slash",
+        // SPA mode would answer public R2 paths with the admin shell
+        notFoundHandling: "none",
+        runWorkerFirst: [`/${ADMIN_PATH}`, `/${ADMIN_PATH}/*`],
+        headers: ADMIN_ASSET_HEADERS,
+      },
       env: {
         BUCKET: bucket,
         ACCESS_AUD: admin.aud,

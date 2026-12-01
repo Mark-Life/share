@@ -1,10 +1,14 @@
-import { ADMIN_PATH, CRAWL_PREFIX, META_FILE } from "../skills/share/scripts/meta.ts";
-import { handleAdmin } from "./admin.ts";
+import { CRAWL_PREFIX, META_FILE } from "../skills/share/scripts/meta.ts";
+import { accessUser } from "./access.ts";
+import type { BucketLike } from "./api/bucket.ts";
+import { adminGate, isAdminPath } from "./api/gate.ts";
 import { crawlablePrefixes, isCrawlable } from "./crawl.ts";
 import { FAVICON_SVG, LANDING_HTML } from "./landing.ts";
 
 export interface Env {
   BUCKET: R2Bucket;
+  /** The built admin app (`dist/admin`); the Worker runs first on `/admin*` and serves it after the Access check. */
+  ASSETS: Fetcher;
   /** Audience tag of the Access application that guards the admin page. */
   ACCESS_AUD: string;
   /** Zero Trust team domain, e.g. `acme.cloudflareaccess.com`. */
@@ -66,6 +70,17 @@ const serveObject = async ({ request, env, url }: { request: Request; env: Env; 
   });
 };
 
+const admin = (env: Env) =>
+  adminGate({
+    verify: (request) => accessUser({ request, env }),
+    // loaded on demand so public file serving never pays for Effect's module setup
+    api: async (request, email) => {
+      const { api } = await import("./api/handler.ts");
+      return api.fetch({ request, bucket: env.BUCKET satisfies BucketLike, email });
+    },
+    assets: (request) => env.ASSETS.fetch(request),
+  });
+
 export default {
   fetch: async (request, env) => {
     const url = new URL(request.url);
@@ -78,9 +93,7 @@ export default {
     }
     if (url.pathname === "/") return page(LANDING_HTML, "text/html; charset=utf-8");
     if (url.pathname === "/favicon.svg") return page(FAVICON_SVG, "image/svg+xml");
-    if (url.pathname === `/${ADMIN_PATH}` || url.pathname === `/${ADMIN_PATH}/`) {
-      return handleAdmin({ request, env, url });
-    }
+    if (isAdminPath(url.pathname)) return admin(env)(request);
     return serveObject({ request, env, url });
   },
 } satisfies ExportedHandler<Env>;

@@ -1,6 +1,9 @@
-Bun project. `bun run typecheck` checks the CLI and infra (`tsconfig.json`) and the Worker (`src/tsconfig.json`, workers types).
+Bun project. `bun run typecheck` checks the CLI, infra and tests (`tsconfig.json`), the Worker (`src/tsconfig.json`, workers types) and the admin app (`admin/tsconfig.json`, DOM types). `bun run test` runs `bun test test`.
 
-- `alchemy.run.ts`: R2 bucket, Worker, and the Access app that guards `/admin`. Also the Zero Trust team and its Cloudflare login method. Deploy with `bun run deploy`.
-- `src/`: the Worker. Public file serving and `/admin` (Cloudflare Access; `src/access.ts` checks the signed token). It never takes uploads: the CLI writes to R2 over S3.
+- `alchemy.run.ts`: R2 bucket, Worker with the admin app as static assets, and the Access app that guards `/admin`. Also the Zero Trust team and its Cloudflare login method. Deploy with `bun run deploy`: it builds the admin app first.
+- `src/`: the Worker. Public file serving, and every `/admin` path through `src/api/gate.ts`: 403 without a valid Access token (`src/access.ts` checks the signed token), then the JSON API (`/admin/api/*`, Effect `HttpApi` in `src/api/`) or the built app. It never takes uploads: the CLI writes to R2 over S3.
+- `src/api/`: read-only API. `index.ts` builds a folder tree from one full bucket list (5s cache per isolate); `listing.ts` answers one folder. Files here and `src/robots.ts` use no workers globals, so `bun test` can import them.
+- `admin/`: the Finder-style browser, Effect UI (`@effect/ui`, `@effect/ui-kit`) built by Vite into `dist/admin`. `admin/src/Browser.ts` is the only stateful component; the other views are pure functions.
 - `skills/share/`: the agent skill. Its CLI must stay dependency-free so the skill works when installed alone.
-- Local test: `bunx wrangler dev` against a config in gitignored `.scratch/` with an R2 binding `BUCKET` and vars `ACCESS_AUD`, `ACCESS_TEAM_DOMAIN`. Locally `/admin` answers 403: there is no Access token.
+- Local UI: `bun .scratch/preview/serve.ts` (gitignored) serves the API over the test fixture on :8788 plus `dist/admin`; open `http://localhost:8788/admin/`. For hot reload run `bun run dev:admin` next to it and open the Vite URL + `/admin/`. `BIG=1` adds a 10k-file folder.
+- Local Worker: `bun run build:admin`, then `bunx wrangler dev` against a config in gitignored `.scratch/` with an R2 binding `BUCKET`, an `ASSETS` binding on `../dist` with `run_worker_first: ["/admin", "/admin/*"]`, and vars `ACCESS_AUD`, `ACCESS_TEAM_DOMAIN`. Locally every `/admin` path answers 403: there is no Access token.

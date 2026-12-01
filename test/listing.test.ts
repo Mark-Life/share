@@ -26,13 +26,13 @@ const list = (prefix: string) => {
   if (!listing) throw new Error(`no listing for ${prefix}`);
   return listing;
 };
-const find = (listing: Listing, name: string) => listing.entries.find((e) => e.name === name);
-const folder = (listing: Listing, name: string) => {
+const find = (listing: Pick<Listing, "entries">, name: string) => listing.entries.find((e) => e.name === name);
+const folder = (listing: Pick<Listing, "entries">, name: string) => {
   const e = find(listing, name);
   if (e?._tag !== "Folder") throw new Error(`${name} is not a folder`);
   return e as Folder;
 };
-const file = (listing: Listing, name: string) => {
+const file = (listing: Pick<Listing, "entries">, name: string) => {
   const e = find(listing, name);
   if (e?._tag !== "File") throw new Error(`${name} is not a file`);
   return e as File;

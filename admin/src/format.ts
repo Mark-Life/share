@@ -4,52 +4,71 @@ const JUNK_PREFIX = "junk/";
 const JUNK_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const KIND_BY_EXTENSION: Readonly<Record<string, string>> = {
-  html: "HTML document",
-  htm: "HTML document",
-  css: "CSS stylesheet",
-  js: "JavaScript",
-  mjs: "JavaScript",
-  ts: "TypeScript",
-  json: "JSON",
-  md: "Markdown",
-  txt: "Plain text",
-  csv: "CSV",
-  pdf: "PDF document",
-  png: "PNG image",
-  jpg: "JPEG image",
-  jpeg: "JPEG image",
-  gif: "GIF image",
-  webp: "WebP image",
-  avif: "AVIF image",
-  svg: "SVG image",
-  ico: "Icon",
-  mp4: "MPEG-4 movie",
-  mov: "QuickTime movie",
-  webm: "WebM movie",
-  mp3: "MP3 audio",
-  wav: "WAV audio",
-  zip: "ZIP archive",
-  woff2: "Web font",
-  woff: "Web font",
+export type PreviewKind = "image" | "video" | "audio" | "pdf" | "html" | "text" | "none";
+
+/**
+ * Finder kind and Quick Look preview by extension. CSV previews as `none`: browsers download
+ * `text/csv` instead of showing it, and the sandboxed frame blocks the download, so it would stay blank.
+ */
+const BY_EXTENSION: Readonly<Record<string, readonly [kind: string, preview: PreviewKind]>> = {
+  html: ["HTML document", "html"],
+  htm: ["HTML document", "html"],
+  css: ["CSS stylesheet", "text"],
+  js: ["JavaScript", "text"],
+  mjs: ["JavaScript", "text"],
+  ts: ["TypeScript", "text"],
+  json: ["JSON", "text"],
+  md: ["Markdown", "text"],
+  txt: ["Plain text", "text"],
+  csv: ["CSV", "none"],
+  pdf: ["PDF document", "pdf"],
+  png: ["PNG image", "image"],
+  jpg: ["JPEG image", "image"],
+  jpeg: ["JPEG image", "image"],
+  gif: ["GIF image", "image"],
+  webp: ["WebP image", "image"],
+  avif: ["AVIF image", "image"],
+  svg: ["SVG image", "image"],
+  ico: ["Icon", "image"],
+  mp4: ["MPEG-4 movie", "video"],
+  mov: ["QuickTime movie", "video"],
+  webm: ["WebM movie", "video"],
+  mp3: ["MP3 audio", "audio"],
+  wav: ["WAV audio", "audio"],
+  zip: ["ZIP archive", "none"],
+  woff2: ["Web font", "none"],
+  woff: ["Web font", "none"],
 };
 
-export const extensionOf = (name: string) => {
+const extensionOf = (name: string) => {
   const dot = name.lastIndexOf(".");
   return dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
+};
+
+/** The media type without parameters: `text/html; charset=utf-8` -> `text/html`. */
+const mediaType = (contentType: string | null) => contentType?.split(";")[0]?.trim().toLowerCase() ?? "";
+
+const BY_MEDIA_TYPE: ReadonlyArray<readonly [prefix: string, kind: string, preview: PreviewKind]> = [
+  ["image/", "Image", "image"],
+  ["video/", "Movie", "video"],
+  ["audio/", "Audio", "audio"],
+  ["text/html", "HTML document", "html"],
+  ["text/csv", "CSV", "none"],
+  ["text/", "Text", "text"],
+  ["application/pdf", "PDF document", "pdf"],
+];
+
+const byMediaType = (contentType: string | null) => {
+  const type = mediaType(contentType);
+  return type === "" ? undefined : BY_MEDIA_TYPE.find(([prefix]) => type.startsWith(prefix));
 };
 
 /** Finder-style kind: "Folder", "Share", or a document kind from the extension or content type. */
 export const kindOf = (entry: Entry) => {
   if (entry._tag === "Folder") return entry.share ? "Share" : "Folder";
-  const known = KIND_BY_EXTENSION[extensionOf(entry.name)];
-  if (known) return known;
-  const type = entry.contentType?.split(";")[0]?.trim();
-  if (type?.startsWith("image/")) return "Image";
-  if (type?.startsWith("video/")) return "Movie";
-  if (type?.startsWith("audio/")) return "Audio";
-  if (type?.startsWith("text/")) return "Text";
   const ext = extensionOf(entry.name);
+  const known = BY_EXTENSION[ext]?.[0] ?? byMediaType(entry.contentType)?.[1];
+  if (known) return known;
   return ext === "" ? "Document" : `${ext.toUpperCase()} file`;
 };
 
@@ -90,51 +109,15 @@ export const junkExpiry = (uploadedIso: string) => new Date(new Date(uploadedIso
 
 export const JUNK_NOTE = `Deleted ${JUNK_DAYS} days after upload`;
 
-export type PreviewKind = "image" | "video" | "audio" | "pdf" | "html" | "text" | "none";
-
-const PREVIEW_BY_EXTENSION: Readonly<Record<string, PreviewKind>> = {
-  png: "image",
-  jpg: "image",
-  jpeg: "image",
-  gif: "image",
-  webp: "image",
-  avif: "image",
-  svg: "image",
-  ico: "image",
-  mp4: "video",
-  mov: "video",
-  webm: "video",
-  mp3: "audio",
-  wav: "audio",
-  pdf: "pdf",
-  html: "html",
-  htm: "html",
-  txt: "text",
-  md: "text",
-  json: "text",
-  csv: "text",
-  css: "text",
-  js: "text",
-  ts: "text",
-};
-
 /** How Quick Look shows an entry. Folders with a public page preview as HTML. */
 export const previewKind = (entry: Entry): PreviewKind => {
   if (entry.url === null) return "none";
   if (entry._tag === "Folder") {
     if (!entry.share) return "html";
     const ext = extensionOf(entry.share.entry);
-    return ext === "" ? "html" : (PREVIEW_BY_EXTENSION[ext] ?? "none");
+    return ext === "" ? "html" : (BY_EXTENSION[ext]?.[1] ?? "none");
   }
-  const byName = PREVIEW_BY_EXTENSION[extensionOf(entry.name)];
-  if (byName) return byName;
-  const type = entry.contentType ?? "";
-  if (type.startsWith("image/")) return "image";
-  if (type.startsWith("video/")) return "video";
-  if (type.startsWith("audio/")) return "audio";
-  if (type.startsWith("text/html")) return "html";
-  if (type.startsWith("text/")) return "text";
-  return type === "application/pdf" ? "pdf" : "none";
+  return BY_EXTENSION[extensionOf(entry.name)]?.[1] ?? byMediaType(entry.contentType)?.[2] ?? "none";
 };
 
 const BIDI_CONTROLS = /[‎‏‪-‮⁦-⁩]/g;

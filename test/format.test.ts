@@ -82,6 +82,15 @@ describe("previewKind", () => {
     expect(previewKind(folder(share("clip.mp4"), "/f/clip.mp4"))).toBe("video");
     expect(previewKind(folder(null))).toBe("html");
   });
+  test("CSV has no preview: browsers download text/csv, and the sandbox blocks it", () => {
+    expect(previewKind(file("data.csv"))).toBe("none");
+    expect(previewKind(file("blob", "text/csv; charset=utf-8"))).toBe("none");
+  });
+  test("kind and preview come from one table", () => {
+    expect(kindOf(file("a.mjs"))).toBe("JavaScript");
+    expect(previewKind(file("a.mjs"))).toBe("text");
+    expect(previewKind(file("blob", "TEXT/HTML; charset=utf-8"))).toBe("html");
+  });
 });
 
 describe("shownName", () => {

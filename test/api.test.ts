@@ -82,7 +82,16 @@ describe("R2 operations", () => {
   });
 });
 
-test("GET /admin/api/session returns the gate's email", async () => {
-  const response = await setup().get("/admin/api/session");
-  expect(await response.json()).toEqual({ email: "me@example.com" });
+test("a listing carries the gate's email", async () => {
+  const listing = decodeListing(await (await setup().listPrefix("")).json());
+  expect(listing.email).toBe("me@example.com");
+});
+
+test("fresh=1 rebuilds the index; a plain request reuses it", async () => {
+  const { calls, get, listPrefix } = setup();
+  await listPrefix("");
+  await listPrefix("demos/");
+  expect(calls.list).toBe(1);
+  expect((await get("/admin/api/list?prefix=&fresh=1")).status).toBe(200);
+  expect(calls.list).toBe(2);
 });

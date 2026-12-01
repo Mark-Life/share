@@ -6,7 +6,7 @@ import { Browser } from "./Browser.ts";
 import { queriesLayer } from "./client.ts";
 
 const TOAST =
-  "flex items-center gap-2 rounded-lg border bg-popover px-3 py-2 text-popover-foreground shadow-lg transition-[opacity,translate] duration-200 data-[ending-style]:translate-y-2 data-[ending-style]:opacity-0 data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 data-[limited]:hidden";
+  "flex items-center gap-2 rounded-lg border bg-popover px-3 py-2 text-popover-foreground shadow-lg transition-[opacity,translate] duration-200 motion-reduce:transition-none data-[ending-style]:translate-y-2 data-[ending-style]:opacity-0 data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 data-[limited]:hidden";
 
 const AppNoDeps = Html.component({
   name: "App",

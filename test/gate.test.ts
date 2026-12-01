@@ -20,7 +20,7 @@ const get = (path: string, token?: string) =>
   gate(new Request(`https://share.example${path}`, token ? { headers: { "cf-access-jwt-assertion": token } } : {}));
 
 describe("adminGate", () => {
-  for (const path of ["/admin", "/admin/", "/admin/assets/index-abc.js", "/admin/api/list?prefix=", "/admin/api/session"]) {
+  for (const path of ["/admin", "/admin/", "/admin/assets/index-abc.js", "/admin/api/list?prefix=", "/admin/api/nope"]) {
     test(`403 without a token: ${path}`, async () => {
       calls.length = 0;
       expect((await get(path)).status).toBe(403);

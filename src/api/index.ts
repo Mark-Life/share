@@ -2,6 +2,7 @@ import { Cache, Clock, Context, Effect, Exit, Layer, Option, Schema } from "effe
 import { CRAWL_PREFIX, META_FILE } from "../../skills/share/scripts/meta.ts";
 import { crawlPrefixesFromKeys } from "../robots.ts";
 import { Bucket, type BucketObject } from "./bucket.ts";
+import { nameOf, parentOf } from "./paths.ts";
 import type { ShareInfo } from "./schema.ts";
 
 export interface IndexedFile {
@@ -37,13 +38,6 @@ interface Draft extends Mutable<Omit<FolderNode, "folders" | "items">> {
   readonly items: IndexedFile[];
 }
 
-/** `a/b/c.txt` -> `a/b/`; `c.txt` -> `""`. Also works for folder keys: `a/b/` -> `a/`. */
-export const parentOf = (key: string) => {
-  const trimmed = key.endsWith("/") ? key.slice(0, -1) : key;
-  const slash = trimmed.lastIndexOf("/");
-  return slash === -1 ? "" : trimmed.slice(0, slash + 1);
-};
-
 const isMeta = (key: string) => key === META_FILE || key.endsWith(`/${META_FILE}`);
 
 /** Prefixes that hold a `_meta.json`; a root `_meta.json` is not a share. */
@@ -52,10 +46,8 @@ export const sharePrefixes = (objects: readonly Pick<BucketObject, "key">[]) =>
     .filter((o) => o.key.endsWith(`/${META_FILE}`) && !o.key.startsWith(CRAWL_PREFIX))
     .map((o) => o.key.slice(0, -META_FILE.length));
 
-const slugOf = (prefix: string) => prefix.slice(0, -1).split("/").at(-1) ?? prefix;
-
-export const fallbackShare = (prefix: string): ShareInfo => ({
-  title: slugOf(prefix),
+const fallbackShare = (prefix: string): ShareInfo => ({
+  title: nameOf(prefix),
   entry: "",
   host: "",
   updatedAt: "",
@@ -148,7 +140,7 @@ export const shareFromMeta = (prefix: string, text: string | null): ShareInfo =>
     onSome: (meta) => ({ ...meta, metaValid: true }),
   });
 
-export class BucketError extends Schema.TaggedError<BucketError>()("BucketError", {
+class BucketError extends Schema.TaggedError<BucketError>()("BucketError", {
   operation: Schema.String,
   cause: Schema.Unknown,
 }) {}
@@ -158,7 +150,7 @@ const bucketCall = <A>(operation: string, run: () => Promise<A>) =>
 
 const PAGE_SIZE = 1000;
 const META_CONCURRENCY = 16;
-const INDEX_TTL = "5 seconds";
+const INDEX_TTL = "60 seconds";
 
 const listAll = Effect.fn("Index.listAll")(function* () {
   const bucket = yield* Bucket;
@@ -180,9 +172,13 @@ const metaCacheKey = (object: Pick<BucketObject, "key" | "etag">) => `${object.e
 
 export class IndexLoader extends Context.Service<
   IndexLoader,
-  { readonly load: Effect.Effect<BucketIndex, BucketError, Bucket> }
+  {
+    readonly load: Effect.Effect<BucketIndex, BucketError, Bucket>;
+    /** Builds the index again now, for the browser's Refresh button. */
+    readonly refresh: Effect.Effect<BucketIndex, BucketError, Bucket>;
+  }
 >()("share/IndexLoader") {
-  /** One index per loader: 5s TTL, concurrent loads share one build, metas cached by key + etag. */
+  /** One index per loader: 60s TTL, concurrent loads share one build, metas cached by key + etag. */
   static readonly layer = Layer.effect(
     IndexLoader,
     Effect.gen(function* () {
@@ -216,7 +212,7 @@ export class IndexLoader extends Context.Service<
         timeToLive: (exit) => (Exit.isSuccess(exit) ? INDEX_TTL : 0),
       });
 
-      return IndexLoader.of({ load: Cache.get(index, "index") });
+      return IndexLoader.of({ load: Cache.get(index, "index"), refresh: Cache.refresh(index, "index") });
     })
   );
 }

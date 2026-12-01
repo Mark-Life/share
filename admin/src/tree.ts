@@ -1,9 +1,10 @@
-import type { Entry, Folder, Listing } from "../../src/api/schema.ts";
+import { parentOf } from "../../src/api/paths.ts";
+import type { Entry, Listing } from "../../src/api/schema.ts";
 import { kindOf } from "./format.ts";
 
 export const SORT_KEYS = ["name", "size", "modified", "kind"] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
-export type SortDir = "asc" | "desc";
+type SortDir = "asc" | "desc";
 export interface Sort {
   readonly by: SortKey;
   readonly dir: SortDir;
@@ -19,13 +20,6 @@ export type Loaded =
   | { readonly _tag: "Failed" };
 
 export type Lookup = (prefix: string) => Loaded;
-
-/** `a/b/c.txt` -> `a/b/`, `a/b/` -> `a/`, top level -> `""`. */
-export const parentOf = (key: string) => {
-  const trimmed = key.endsWith("/") ? key.slice(0, -1) : key;
-  const slash = trimmed.lastIndexOf("/");
-  return slash === -1 ? "" : trimmed.slice(0, slash + 1);
-};
 
 export const isFolderKey = (key: string) => key.endsWith("/");
 
@@ -123,7 +117,7 @@ export const entryRows = (rows: readonly Row[]) => rows.flatMap((row) => (row._t
 export type EntryRow = ReturnType<typeof entryRows>[number];
 
 export type Move = "up" | "down" | "home" | "end" | "pageUp" | "pageDown";
-export const PAGE_ROWS = 20;
+const PAGE_ROWS = 20;
 
 /** The key a move lands on, among `keys` in display order. No selection: down/home pick the first. */
 export const nextFocus = (keys: readonly string[], selected: string | null, move: Move) => {
@@ -177,12 +171,7 @@ export const findEntry = (lookup: Lookup, key: string): Entry | undefined => {
   return loaded._tag === "Loaded" ? loaded.listing.entries.find((e) => e.key === key) : undefined;
 };
 
-export const folderEntry = (lookup: Lookup, prefix: string): Folder | null => {
-  const loaded = lookup(prefix);
-  return loaded._tag === "Loaded" ? loaded.listing.folder : null;
-};
-
-export interface Location {
+interface Location {
   readonly path: string;
   readonly view: View;
   readonly sort: Sort;
@@ -207,7 +196,7 @@ export const encodeHash = ({ path, view, sort }: Location) => {
   return `#${encodePrefix(path)}${query === "" ? "" : `?${query}`}`;
 };
 
-const isSortKey = (value: string): value is SortKey => (SORT_KEYS as readonly string[]).includes(value);
+export const isSortKey = (value: string): value is SortKey => (SORT_KEYS as readonly string[]).includes(value);
 
 export const decodeHash = (hash: string): Location => {
   const body = hash.replace(/^#/, "");

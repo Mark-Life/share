@@ -3,25 +3,32 @@ import { dateText, EntryIcon, expiryTitle, kindText, sizeText } from "./EntryPar
 import { previewKind, shownName } from "./format.ts";
 import { labelOf } from "./tree.ts";
 import { Icon } from "./icons.ts";
-import { BrowserMessage, keyMessage, type H } from "./model.ts";
+import { BrowserMessage, BUTTON_KEYS, controlKeys, keyMessage, MEDIA_KEYS, type H } from "./model.ts";
 
 /**
  * The file itself, by type. SVG goes in `<img>` so its scripts never run. HTML runs in a sandbox without
- * `allow-same-origin`: an opaque origin that cannot read `/admin/api`.
+ * `allow-same-origin`: an opaque origin that cannot read `/admin/api`. Media controls keep their own keys.
  */
-export const PreviewMedia = (h: H, entry: Entry, size: "small" | "large") => {
+const PreviewMedia = (h: H, entry: Entry, size: "small" | "large", typing: boolean) => {
+  const mediaKeys = controlKeys(MEDIA_KEYS, typing);
   const kind = previewKind(entry);
   const url = entry.url;
   const box = size === "small" ? "max-h-48 w-full" : "h-full w-full";
   if (url === null || kind === "none" || kind === "audio")
     return kind === "audio" && url !== null
-      ? h.audio.attrs({ src: url, controls: "", preload: "metadata" }).class("w-full")
+      ? h.audio
+          .attrs({ src: url, controls: "", preload: "metadata" })
+          .class("w-full")
+          .on("keydown", mediaKeys, { preventDefault: true })
       : h.div.class("flex items-center justify-center py-8 text-muted-foreground").children(EntryIcon(h, entry, false).class("size-16"));
   switch (kind) {
     case "image":
       return h.img.class(box, "object-contain").attrs({ src: url, alt: entry.name, loading: "lazy" });
     case "video":
-      return h.video.class(box, "bg-black").attrs({ src: url, controls: "", preload: "metadata" });
+      return h.video
+        .class(box, "bg-black")
+        .attrs({ src: url, controls: "", preload: "metadata" })
+        .on("keydown", mediaKeys, { preventDefault: true });
     case "pdf":
       return size === "small"
         ? h.div.class("flex items-center justify-center py-8 text-muted-foreground").children(Icon(h, "file", "size-16"))
@@ -40,7 +47,7 @@ const Fact = (h: H, label: string, value: string, title?: string) =>
     h.dd.class("min-w-0 break-words").attrs(title === undefined ? {} : { title }).children(h.bdi(shownName(value)))
   );
 
-export const Facts = (h: H, entry: Entry, now: Date) => {
+const Facts = (h: H, entry: Entry, now: Date) => {
   const share = entry._tag === "Folder" ? entry.share : null;
   return h.dl.class("space-y-1 text-xs").children(
     Fact(h, "Kind", kindText(entry)),
@@ -56,13 +63,13 @@ export const Facts = (h: H, entry: Entry, now: Date) => {
 };
 
 /** The last column of the column view when a file is selected. */
-export const PreviewPane = (h: H, { entry, now }: { entry: Entry; now: Date }) =>
+export const PreviewPane = (h: H, { entry, now, typing }: { entry: Entry; now: Date; typing: boolean }) =>
   h.aside
     .key(`preview:${entry.key}`)
     .class("flex h-full w-72 shrink-0 flex-col gap-3 overflow-y-auto p-3")
     .attrs({ "aria-label": "Preview" })
     .children(
-      PreviewMedia(h, entry, "small"),
+      PreviewMedia(h, entry, "small", typing),
       h.p.class("break-words text-center font-medium").children(h.bdi(shownName(labelOf(entry)))),
       Facts(h, entry, now)
     );
@@ -88,8 +95,9 @@ export const QuickLook = (h: H, { entry, open, typing }: { entry: Entry | undefi
               .class("inline-flex size-6 items-center justify-center rounded-sm hover:bg-muted")
               .attrs({ type: "button", "aria-label": "Close Quick Look" })
               .on("click", BrowserMessage.ClosedQuickLook())
+              .on("keydown", controlKeys(BUTTON_KEYS, typing), { preventDefault: true })
               .children(Icon(h, "close"))
           ),
-          h.div.class("flex min-h-0 flex-1 items-center justify-center bg-muted p-2").children(PreviewMedia(h, entry, "large"))
+          h.div.class("flex min-h-0 flex-1 items-center justify-center bg-muted p-2").children(PreviewMedia(h, entry, "large", typing))
         )
     );

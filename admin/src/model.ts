@@ -7,8 +7,8 @@ import { AsyncResult } from "effect/reactivity";
 import type { ListDir } from "./client.ts";
 import { SORT_KEYS, type Loaded } from "./tree.ts";
 
-export const SortKeySchema = Schema.Literals(SORT_KEYS);
-export const ViewSchema = Schema.Literals(["list", "columns"]);
+const SortKeySchema = Schema.Literals(SORT_KEYS);
+const ViewSchema = Schema.Literals(["list", "columns"]);
 
 /** Keys the browser handles, after modifiers are read. Typed characters go to typeahead instead. */
 export const Shortcut = Schema.Literals([
@@ -48,6 +48,7 @@ export const BrowserMessage = UiSchema.TaggedEnum({
   DoubleClickedRow: { key: Schema.String },
   ClickedDisclosure: { key: Schema.String },
   ClickedSortHeader: { by: SortKeySchema },
+  ChoseSortKey: { by: SortKeySchema },
   ClickedViewButton: { view: ViewSchema },
   ClickedPathLink: { prefix: Schema.String },
   ClickedRefresh: {},
@@ -89,7 +90,7 @@ export const errorOf = (dirs: Dirs, prefix: string) =>
   Option.flatMap(dirs.get({ prefix }), ({ result }) => AsyncResult.error(result));
 
 /** Builds the key payload into a shortcut, or undefined to leave the key to the browser. */
-export const shortcutOf = (key: Html.KeyPayload): Shortcut | undefined => {
+const shortcutOf = (key: Html.KeyPayload): Shortcut | undefined => {
   if (key.editable || key.composing) return undefined;
   if (key.meta || key.ctrl) {
     if (key.alt || key.shift) return undefined;
@@ -134,3 +135,15 @@ export const keyMessage = (typing: boolean) => (key: Html.KeyPayload) => {
   if (!key.editable && Typeahead.isPrintable(key)) return BrowserMessage.TypedCharacter({ char: key.key });
   return undefined;
 };
+
+/** Keys a button acts on natively: Enter and Space click it. */
+export const BUTTON_KEYS: ReadonlySet<string> = new Set(["Enter", " "]);
+/** Keys media controls act on natively: play, seek and volume. */
+export const MEDIA_KEYS: ReadonlySet<string> = new Set([" ", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
+
+/**
+ * Key handler for a control inside a file view or Quick Look. The view's handler cancels the keys it
+ * maps. Only the innermost handler runs, so `native` keys stop here with no message and the browser default runs.
+ */
+export const controlKeys = (native: ReadonlySet<string>, typing: boolean) => (key: Html.KeyPayload) =>
+  native.has(key.key) && !key.meta && !key.ctrl && !key.alt ? undefined : keyMessage(typing)(key);

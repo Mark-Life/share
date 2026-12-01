@@ -4,9 +4,10 @@ import { ToastProvider } from "@effect/ui-kit/Toast";
 import * as Typeahead from "@effect/ui-kit/Typeahead";
 import { Effect, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { parentOf } from "../../src/api/paths.ts";
 import type { Entry } from "../../src/api/schema.ts";
 import { BannerBar, KeyboardHelp, Sidebar, StatusBar, Toolbar, type Banner } from "./Chrome.ts";
-import { GetSession, ListDir, RefreshListings } from "./client.ts";
+import { ListDir, RefreshListings } from "./client.ts";
 import { ColumnView } from "./ColumnView.ts";
 import { ListView } from "./ListView.ts";
 import {
@@ -21,6 +22,7 @@ import {
 } from "./model.ts";
 import { QuickLook } from "./Preview.ts";
 import {
+  ancestorsOf,
   decodeHash,
   encodeHash,
   entryRows,
@@ -29,7 +31,6 @@ import {
   labelOf,
   neededPrefixes,
   nextFocus,
-  parentOf,
   sortEntries,
   visibleRows,
   type Lookup,
@@ -116,8 +117,12 @@ const navigable = (model: BrowserModel, lookup: Lookup): readonly Entry[] =>
       )
     : sortedIn(lookup, activeColumn(model), model);
 
-const bannerOf = (dirs: Dirs, path: string, sessionFailed: boolean): Banner | null => {
-  const unreachable = sessionFailed || dirs.some(({ result }) => Option.exists(AsyncResult.error(result), (e) => e._tag === "Unreachable"));
+/** Folders below `path` to expand so the list view shows `selected`. */
+const expansionFor = (path: string, selected: string | null) =>
+  selected === null ? [] : ancestorsOf(selected).filter((prefix) => prefix.length > path.length && prefix.startsWith(path));
+
+const bannerOf = (dirs: Dirs, path: string): Banner | null => {
+  const unreachable = dirs.some(({ result }) => Option.exists(AsyncResult.error(result), (e) => e._tag === "Unreachable"));
   if (unreachable) return "session";
   return Option.isSome(errorOf(dirs, path)) ? "notFound" : null;
 };
@@ -129,7 +134,6 @@ const BrowserDef = Html.component({
   message: BrowserMessage,
   queries: {
     dirs: { queryMany: ListDir, args: ({ model }) => neededPrefixes(model).map((prefix) => ({ prefix })) },
-    session: { query: GetSession, args: () => ({}) },
   },
 });
 
@@ -139,15 +143,14 @@ const browserView = BrowserDef.view((h, model) => {
   const current = lookup(model.path);
   const listing = current._tag === "Loaded" ? current.listing : null;
   const root = lookup("");
-  const session = h.queries.session;
-  const banner = bannerOf(dirs, model.path, AsyncResult.isFailure(session));
+  const banner = bannerOf(dirs, model.path);
   const now = new Date(listing?.indexedAt ?? 0);
   const selected = model.selected === null ? undefined : findEntry(lookup, model.selected);
   const label = listing?.folder?.name ?? "share";
   return h.div.class("flex h-full flex-col").children(
     Toolbar(h, {
       model,
-      email: AsyncResult.isSuccess(session) ? session.value.email : null,
+      email: root._tag === "Loaded" ? root.listing.email : null,
     }),
     banner && BannerBar(h, banner),
     h.div.class("flex min-h-0 flex-1").children(
@@ -157,13 +160,14 @@ const browserView = BrowserDef.view((h, model) => {
           ? ListView(h, {
               model,
               rows: visibleRows({ root: model.path, lookup, expanded: new Set(model.expanded), sort: model.sort }),
+              root: current._tag,
               indexedAt: listing?.indexedAt ?? "",
               label,
             })
           : ColumnView(h, { model, lookup, now })
       )
     ),
-    StatusBar(h, { listing, selected }),
+    StatusBar(h, { listing, failed: current._tag === "Failed", selected }),
     KeyboardHelp(h),
     QuickLook(h, { entry: selected, open: model.quickLook, typing: model.typeahead.typed !== "" })
   );
@@ -227,16 +231,27 @@ export const Browser = BrowserDef.make({
         : $.run(CopyText.make({ text: new URL(entry.url, location.origin).href, preferSelection }));
     };
 
-    const toggleExpanded = (key: string) =>
-      $.evolve({
-        expanded: (keys) => (keys.includes(key) ? keys.filter((k) => !k.startsWith(key)) : [...keys, key]),
-      });
+    /** Collapsing a folder that holds the selection selects the folder, as in Finder. */
+    const toggleExpanded = (key: string) => {
+      if (!model.expanded.includes(key)) return $.evolve({ expanded: [...model.expanded, key] });
+      const expanded = model.expanded.filter((k) => !k.startsWith(key));
+      const hidden = model.selected !== null && model.selected !== key && model.selected.startsWith(key);
+      return hidden ? select(key).evolve({ expanded }) : $.evolve({ expanded });
+    };
 
     const focusCurrent = () =>
       model.selected === null ? [HtmlCommand.focus(ViewRef, silent, { preventScroll: true })] : focusRow(model.selected);
 
+    /** The list view expands the folders down to the selection, so the selected row stays on screen. */
+    const viewChange = (view: BrowserModel["view"]) =>
+      view === "list" ? { view, expanded: [...new Set([...model.expanded, ...expansionFor(model.path, model.selected)])] } : { view };
+
     const setView = (view: BrowserModel["view"]) =>
-      view === model.view ? $.model : $.evolve({ view }).run(syncHash({ ...model, view }, false), ...focusCurrent());
+      view === model.view
+        ? $.model
+        : $.evolve(viewChange(view)).run(syncHash({ ...model, view }, false), ...focusCurrent());
+
+    const closeQuickLook = () => $.evolve({ quickLook: false }).run(...focusCurrent());
 
     const right = () => {
       const key = model.selected;
@@ -254,6 +269,8 @@ export const Browser = BrowserDef.make({
       const parent = parentOf(key);
       return parent.length > model.path.length && parent.startsWith(model.path) ? select(parent) : $.model;
     };
+
+    const setSort = (sort: BrowserModel["sort"]) => $.evolve({ sort }).run(syncHash({ ...model, sort }, false));
 
     const shortcut = (name: Shortcut) => {
       const move = MOVES[name];
@@ -273,9 +290,10 @@ export const Browser = BrowserDef.make({
         case "copy":
           return copy(model.selected, true);
         case "quickLook":
-          return model.selected === null ? $.model : $.evolve({ quickLook: !model.quickLook });
+          if (model.quickLook) return closeQuickLook();
+          return model.selected === null ? $.model : $.evolve({ quickLook: true });
         case "escape":
-          return model.quickLook ? $.evolve({ quickLook: false }) : $.evolve({ selected: null });
+          return model.quickLook ? closeQuickLook() : $.evolve({ selected: null });
         case "viewList":
           return setView("list");
         case "viewColumns":
@@ -288,21 +306,20 @@ export const Browser = BrowserDef.make({
     return BrowserMessage.match(message, {
       ChangedHash: ({ hash }) => {
         const { path, view, sort } = decodeHash(hash);
-        const moved = path !== model.path;
-        return $.evolve({
-          path,
-          view,
-          sort,
-          ...(moved ? { selected: null, expanded: [], quickLook: false } : {}),
-        });
+        // the focused row may unmount, so focus moves to what the new location shows
+        if (path !== model.path)
+          return $.evolve({ path, view, sort, selected: null, expanded: [], quickLook: false }).run(
+            HtmlCommand.focus(ViewRef, silent, { preventScroll: true })
+          );
+        if (view !== model.view) return $.evolve({ ...viewChange(view), sort }).run(...focusCurrent());
+        return $.evolve({ sort });
       },
       ClickedRow: ({ key }) => select(key),
       DoubleClickedRow: ({ key }) => open(key),
       ClickedDisclosure: ({ key }) => toggleExpanded(key),
-      ClickedSortHeader: ({ by }) => {
-        const sort = { by, dir: by === model.sort.by ? (model.sort.dir === "asc" ? "desc" : "asc") : firstDir(by) } as const;
-        return $.evolve({ sort }).run(syncHash({ ...model, sort }, false));
-      },
+      ClickedSortHeader: ({ by }) =>
+        setSort({ by, dir: by === model.sort.by ? (model.sort.dir === "asc" ? "desc" : "asc") : firstDir(by) }),
+      ChoseSortKey: ({ by }) => (by === model.sort.by ? $.model : setSort({ by, dir: firstDir(by) })),
       ClickedViewButton: ({ view }) => setView(view),
       ClickedPathLink: ({ prefix }) => navigate(prefix),
       ClickedRefresh: () => $.run(RefreshListings.make().pipe(Command.asNoop)),
@@ -326,7 +343,8 @@ export const Browser = BrowserDef.make({
           : $.evolve({ typeahead: step.state }).run(reset);
       },
       ElapsedTypeahead: () => $.evolve({ typeahead: Typeahead.reset(model.typeahead) }),
-      ClosedQuickLook: () => (model.quickLook ? $.evolve({ quickLook: false }) : $.model),
+      // also after a close the model asked for: the dialog puts focus back on the row it opened from
+      ClosedQuickLook: () => closeQuickLook(),
       CompletedCopy: ({ copied }) =>
         $.send(ToastProvider, copied ? toast("URL copied", "success") : toast("Could not copy to the clipboard", "error")),
     });

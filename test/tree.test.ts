@@ -8,11 +8,11 @@ import {
   entryRows,
   neededPrefixes,
   nextFocus,
-  parentOf,
   sortEntries,
   visibleRows,
   type Loaded,
 } from "../admin/src/tree.ts";
+import { parentOf } from "../src/api/paths.ts";
 import { ODD_KEYS } from "./fixture.ts";
 
 const folder = (key: string, over: Partial<Folder> = {}): Folder => ({
@@ -38,7 +38,7 @@ const file = (key: string, over: Partial<File> = {}): File => ({
   robots: "deny",
   ...over,
 });
-const listing = (prefix: string, entries: Entry[]): Listing => ({ prefix, folder: null, entries, indexedAt: "" });
+const listing = (prefix: string, entries: Entry[]): Listing => ({ prefix, folder: null, entries, indexedAt: "", email: "" });
 const names = (entries: readonly Entry[]) => entries.map((e) => e.name);
 
 describe("sortEntries", () => {

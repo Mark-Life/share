@@ -8,7 +8,7 @@ export interface BucketObject {
   readonly httpMetadata?: { readonly contentType?: string | undefined } | undefined;
 }
 
-export interface BucketPage {
+interface BucketPage {
   readonly objects: readonly BucketObject[];
   readonly truncated: boolean;
   readonly cursor?: string | undefined;

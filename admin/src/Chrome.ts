@@ -3,13 +3,17 @@ import { sizeText } from "./EntryParts.ts";
 import { formatSize, shownName } from "./format.ts";
 import { Icon, type IconName } from "./icons.ts";
 import { BrowserMessage, type BrowserModel, type H } from "./model.ts";
-import { sortEntries, type View } from "./tree.ts";
+import { isSortKey, SORT_KEYS, sortEntries, type Sort, type SortKey, type View } from "./tree.ts";
 
 const TOOL = "inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground";
 
+const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
+const ALT = MAC ? "Option" : "Alt";
+const MOD = MAC ? "Command" : "Control";
+
 const VIEWS: ReadonlyArray<readonly [View, IconName, string]> = [
-  ["list", "list", "List view (Alt+1)"],
-  ["columns", "columns", "Column view (Alt+2)"],
+  ["list", "list", `List view (${ALT}+1)`],
+  ["columns", "columns", `Column view (${ALT}+2)`],
 ];
 
 const ViewToggle = (h: H, view: View) =>
@@ -59,10 +63,33 @@ const PathBar = (h: H, path: string) =>
     )
   );
 
+const SORT_LABELS: Record<SortKey, string> = { name: "Name", size: "Size", modified: "Date Modified", kind: "Kind" };
+
+/** Column view has no header row, so its sort lives in the toolbar. */
+const SortControl = (h: H, sort: Sort) =>
+  h.div.class("flex items-center gap-0.5").children(
+    h.select
+      .class("h-7 rounded-md border bg-background px-1 text-xs")
+      .attrs({ title: "Sort by", "aria-label": "Sort by" })
+      .value(sort.by)
+      .on("change", ({ value }) => (isSortKey(value) ? BrowserMessage.ChoseSortKey({ by: value }) : undefined))
+      .children(SORT_KEYS.map((key) => h.option.key(key).attrs({ value: key }).children(SORT_LABELS[key]))),
+    h.button
+      .class(TOOL)
+      .attrs({
+        type: "button",
+        title: sort.dir === "asc" ? "Ascending" : "Descending",
+        "aria-label": sort.dir === "asc" ? "Sort ascending, switch to descending" : "Sort descending, switch to ascending",
+      })
+      .on("click", BrowserMessage.ClickedSortHeader({ by: sort.by }))
+      .children(Icon(h, "chevron", sort.dir === "asc" ? "size-3 -rotate-90" : "size-3 rotate-90"))
+  );
+
 export const Toolbar = (h: H, { model, email }: { model: BrowserModel; email: string | null }) =>
   h.header.class("flex h-11 shrink-0 items-center gap-2 border-b bg-sidebar px-3").children(
     ViewToggle(h, model.view),
     PathBar(h, model.path),
+    model.view === "columns" && SortControl(h, model.sort),
     h.button
       .class(TOOL)
       .attrs({ type: "button", title: "Refresh", "aria-label": "Refresh" })
@@ -90,7 +117,7 @@ const SidebarItem = (h: H, { name, prefix, icon, active }: { name: string; prefi
 /** Top-level folders, from the root listing. */
 export const Sidebar = (h: H, { root, path }: { root: Listing | null; path: string }) => {
   const top = root ? sortEntries(root.entries, { by: "name", dir: "asc" }).filter((e) => e._tag === "Folder") : [];
-  return h.aside.class("w-52 shrink-0 overflow-y-auto border-r bg-sidebar p-2").attrs({ "aria-label": "Folders" }).children(
+  return h.aside.class("hidden w-52 shrink-0 overflow-y-auto border-r bg-sidebar p-2 md:block").attrs({ "aria-label": "Folders" }).children(
     h.p.class("px-2 pt-1 pb-1 text-[11px] font-semibold text-muted-foreground").children("Locations"),
     h.ul.children(SidebarItem(h, { name: "share", prefix: "", icon: "home", active: path === "" })),
     h.p.class("px-2 pt-3 pb-1 text-[11px] font-semibold text-muted-foreground").children("Folders"),
@@ -134,11 +161,14 @@ export const BannerBar = (h: H, banner: Banner) =>
           ]
     );
 
-export const StatusBar = (h: H, { listing, selected }: { listing: Listing | null; selected: Entry | undefined }) => {
+export const StatusBar = (
+  h: H,
+  { listing, failed, selected }: { listing: Listing | null; failed: boolean; selected: Entry | undefined }
+) => {
   const count = listing?.entries.length ?? 0;
   const bytes = listing?.folder?.bytes ?? listing?.entries.reduce((sum, e) => sum + (e._tag === "Folder" ? e.bytes : e.size), 0) ?? 0;
   return h.footer.class("flex h-6 shrink-0 items-center gap-3 border-t bg-sidebar px-3 text-[11px] text-muted-foreground").children(
-    h.span.children(listing ? `${count} ${count === 1 ? "item" : "items"}, ${formatSize(bytes)}` : "Loading..."),
+    h.span.children(listing ? `${count} ${count === 1 ? "item" : "items"}, ${formatSize(bytes)}` : failed ? "Could not load" : "Loading..."),
     selected && h.span.class("min-w-0 truncate").children("Selected: ", h.bdi(shownName(selected.name)), `, ${sizeText(selected)}`),
     h.span.class("flex-1"),
     listing && h.span.children(`Indexed ${new Date(listing.indexedAt).toLocaleTimeString()}`)
@@ -150,5 +180,5 @@ export const KeyboardHelp = (h: H) =>
     .attrs({ id: "keyboard-help" })
     .class("sr-only")
     .children(
-      "Arrow keys move. Right and Left open and close folders. Enter opens. Command C copies the URL. Space shows Quick Look. Alt 1 and Alt 2 switch views."
+      `Arrow keys move. Right and Left open and close folders. Enter opens. ${MOD} C copies the URL. Space shows Quick Look. ${ALT} 1 and ${ALT} 2 switch views. Tab reaches the sort controls.`
     );

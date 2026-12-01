@@ -5,6 +5,7 @@
   "scripts": {
     "dev:admin": "vite --config admin/vite.config.ts",
     "build:admin": "vite build --config admin/vite.config.ts",
+    "preview": "bun scripts/preview.ts",
     "deploy": "bun run build:admin && alchemy deploy --stage prod --yes",
     "test": "bun test test",
     "typecheck": "bun check && bunx tsc -p src --noEmit && bunx tsc -p admin --noEmit",

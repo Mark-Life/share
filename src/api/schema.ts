@@ -50,10 +50,10 @@ export const Listing = Schema.Struct({
   folder: Schema.NullOr(Folder),
   entries: Schema.Array(Entry),
   indexedAt: Schema.String,
+  /** The signed-in Access user, shown in the toolbar. */
+  email: Schema.String,
 });
 export interface Listing extends Schema.Schema.Type<typeof Listing> {}
-
-export const Session = Schema.Struct({ email: Schema.String });
 
 export class BadPrefix extends Schema.TaggedError<BadPrefix>()(
   "BadPrefix",
@@ -70,10 +70,13 @@ export class FolderNotFound extends Schema.TaggedError<FolderNotFound>()(
 export const AdminApi = HttpApi.make("admin")
   .add(
     HttpApiGroup.make("files")
-      .add(HttpApiEndpoint.get("session", "/session", { success: Session }))
       .add(
         HttpApiEndpoint.get("list", "/list", {
-          query: { prefix: Schema.String },
+          query: {
+            prefix: Schema.String,
+            /** `1` rebuilds the server index first, so Refresh never shows a cached tree. */
+            fresh: Schema.optional(Schema.Literal("1")),
+          },
           success: Listing,
           error: [BadPrefix, FolderNotFound],
         })

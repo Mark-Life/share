@@ -9,17 +9,16 @@ import { AdminApi, BadPrefix, FolderNotFound } from "./schema.ts";
 const FilesLive = HttpApiBuilder.group(AdminApi, "files", (handlers) =>
   Effect.gen(function* () {
     const loader = yield* IndexLoader;
-    return handlers
-      .handle("session", () => Effect.map(AdminUser, ({ email }) => ({ email })))
-      .handle("list", ({ query: { prefix } }) =>
-        Effect.gen(function* () {
-          if (!isValidPrefix(prefix)) return yield* new BadPrefix({ prefix });
-          const index = yield* Effect.orDie(loader.load);
-          const listing = childrenOf(index, prefix);
-          if (!listing) return yield* new FolderNotFound({ prefix });
-          return listing;
-        })
-      );
+    return handlers.handle("list", ({ query: { prefix, fresh } }) =>
+      Effect.gen(function* () {
+        if (!isValidPrefix(prefix)) return yield* new BadPrefix({ prefix });
+        const index = yield* Effect.orDie(fresh === undefined ? loader.load : loader.refresh);
+        const listing = childrenOf(index, prefix);
+        if (!listing) return yield* new FolderNotFound({ prefix });
+        const { email } = yield* AdminUser;
+        return { ...listing, email };
+      })
+    );
   })
 ).pipe(Layer.provide(IndexLoader.layer));
 

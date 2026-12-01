@@ -31,7 +31,7 @@ const ADMIN_HEADERS = {
   "content-security-policy": CONTENT_SECURITY_POLICY,
 };
 
-export interface AdminGate {
+interface AdminGate {
   /** Email of the Access user, or undefined when the token is missing or invalid. */
   readonly verify: (request: Request) => Promise<string | undefined>;
   readonly api: (request: Request, email: string) => Promise<Response>;

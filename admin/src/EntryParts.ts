@@ -74,21 +74,30 @@ export const kindText = kindOf;
 
 const ACTION = "inline-flex size-5 items-center justify-center rounded-sm hover:bg-foreground/10 disabled:opacity-30";
 
-/** Copy URL and open in a new tab. Mouse only (tabindex -1): the keyboard has Cmd+C and Enter. */
+/** A handler with no message: the element becomes the innermost target, so the row's handler skips the event. */
+export const ignore = () => undefined;
+
+/**
+ * Copy URL, Quick Look and open in a new tab. Pointer only (tabindex -1, hidden from screen readers):
+ * the keyboard has Cmd+C, Space and Enter. Always shown on touch screens, which have no hover.
+ */
 export const RowActions = (h: H, entry: Entry, visible: boolean) =>
   h.span
-    .class("flex shrink-0 items-center gap-0.5", visible ? "" : "opacity-0 group-hover:opacity-100")
+    .class("flex shrink-0 items-center gap-0.5", visible ? "" : "opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100")
+    .attrs({ "aria-hidden": "true" })
     .children(
       h.button
         .class(ACTION)
         .attrs({ type: "button", tabindex: "-1", title: "Copy URL", "aria-label": `Copy URL of ${entry.name}` })
         .disabled(entry.url === null)
         .on("click", BrowserMessage.ClickedCopyUrl({ key: entry.key }))
+        .on("dblclick", ignore)
         .children(Icon(h, "copy", "size-3.5")),
       h.button
         .class(ACTION)
         .attrs({ type: "button", tabindex: "-1", title: "Quick Look", "aria-label": `Quick Look ${entry.name}` })
         .on("click", BrowserMessage.ClickedQuickLook({ key: entry.key }))
+        .on("dblclick", ignore)
         .children(Icon(h, "eye", "size-3.5")),
       entry.url === null
         ? h.button
@@ -106,5 +115,6 @@ export const RowActions = (h: H, entry: Entry, visible: boolean) =>
               title: "Open in new tab",
               "aria-label": `Open ${entry.name} in a new tab`,
             })
+            .on("dblclick", ignore)
             .children(Icon(h, "external", "size-3.5"))
     );

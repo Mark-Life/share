@@ -1,15 +1,13 @@
-import { ADMIN_PATH, publicPath } from "../../skills/share/scripts/meta.ts";
+import { ADMIN_PATH, encodeSegments, publicPath } from "../../skills/share/scripts/meta.ts";
 import { isCrawlable } from "../robots.ts";
+import { nameOf } from "./paths.ts";
 import type { BucketIndex, FolderNode, IndexedFile } from "./index.ts";
 import type { Entry, Folder, File, Listing, Robots } from "./schema.ts";
 
 /** Root paths the Worker answers itself, so an object stored there is never served. */
 const SHADOWED_ROOT = new Set(["robots.txt", "favicon.svg"]);
 
-/** Last segment of a key; folder keys drop their trailing `/`. */
-export const nameOf = (key: string) => (key.endsWith("/") ? key.slice(0, -1) : key).split("/").at(-1) ?? "";
-
-export const encodePath = (key: string) => `/${key.split("/").map(encodeURIComponent).join("/")}`;
+const encodePath = (key: string) => `/${encodeSegments(key)}`;
 
 /** True when a public URL can reach `key`: not shadowed by a Worker route, no `.`, `..` or empty segment. */
 export const isReachable = (key: string) => {
@@ -30,7 +28,7 @@ const folderUrl = (node: FolderNode) => {
   return node.hasIndexHtml ? encodePath(node.key) : null;
 };
 
-export const toFolder = (index: BucketIndex, node: FolderNode): Folder => ({
+const toFolder = (index: BucketIndex, node: FolderNode): Folder => ({
   _tag: "Folder",
   key: node.key,
   name: nameOf(node.key),
@@ -42,7 +40,7 @@ export const toFolder = (index: BucketIndex, node: FolderNode): Folder => ({
   share: node.share,
 });
 
-export const toFile = (index: BucketIndex, file: IndexedFile): File => ({
+const toFile = (index: BucketIndex, file: IndexedFile): File => ({
   _tag: "File",
   key: file.key,
   name: nameOf(file.key),
@@ -54,12 +52,12 @@ export const toFile = (index: BucketIndex, file: IndexedFile): File => ({
 });
 
 /** A folder shows when it holds a visible file or a share, at any depth. */
-export const isVisible = (node: FolderNode) => node.files > 0 || node.shares > 0;
+const isVisible = (node: FolderNode) => node.files > 0 || node.shares > 0;
 
 export const isValidPrefix = (prefix: string) => prefix === "" || prefix.endsWith("/");
 
 /** The listing of one folder, or undefined when it does not exist or has nothing to show. */
-export const childrenOf = (index: BucketIndex, prefix: string): Listing | undefined => {
+export const childrenOf = (index: BucketIndex, prefix: string): Omit<Listing, "email"> | undefined => {
   const node = index.folders.get(prefix);
   if (!node || (prefix !== "" && !isVisible(node))) return undefined;
   const folders = Array.from(node.folders, (key) => index.folders.get(key))

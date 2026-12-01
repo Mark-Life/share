@@ -1,13 +1,14 @@
+import { nameOf } from "../../src/api/paths.ts";
 import type { Entry } from "../../src/api/schema.ts";
-import { EntryLabel } from "./EntryParts.ts";
+import { EntryLabel, RowActions } from "./EntryParts.ts";
 import { Icon } from "./icons.ts";
 import { BrowserMessage, keyMessage, RowRef, ViewRef, type BrowserModel, type H } from "./model.ts";
 import { PreviewPane } from "./Preview.ts";
-import { columnChain, findEntry, isFolderKey, sortEntries, type Lookup } from "./tree.ts";
+import { columnChain, findEntry, isFolderKey, sortEntries, type Loaded, type Lookup, type Sort } from "./tree.ts";
 
-const nameOfPrefix = (prefix: string) => (prefix === "" ? "share" : (prefix.slice(0, -1).split("/").at(-1) ?? ""));
+type ItemState = "selected" | "open" | "none";
 
-const Item = (h: H, entry: Entry, state: "selected" | "open" | "none") =>
+const Item = (h: H, entry: Entry, state: ItemState) =>
   h.div
     .key(entry.key)
     .ref(RowRef.at(entry.key))
@@ -17,56 +18,58 @@ const Item = (h: H, entry: Entry, state: "selected" | "open" | "none") =>
       state === "open" && "bg-sidebar-accent",
       state === "none" && "focus-visible:bg-accent"
     )
-    .attrs({
-      role: "option",
-      tabindex: state === "selected" ? "0" : "-1",
-      "aria-selected": String(state === "selected"),
-      "aria-label": `${entry.name}${entry._tag === "Folder" ? (entry.share ? ", share" : ", folder") : ""}`,
-    })
+    .attrs({ role: "option", tabindex: state === "selected" ? "0" : "-1", "aria-selected": String(state === "selected") })
     .on("click", BrowserMessage.ClickedRow({ key: entry.key }))
     .on("dblclick", BrowserMessage.DoubleClickedRow({ key: entry.key }))
     .children(
       h.span.class("min-w-0 flex-1").children(EntryLabel(h, entry, state === "selected")),
+      entry._tag === "Folder" && !entry.share && h.span.class("sr-only").children(", folder"),
+      state === "open" && h.span.class("sr-only").children(", open"),
+      RowActions(h, entry, state === "selected"),
       entry._tag === "Folder" && Icon(h, "chevron", `size-3 ${state === "selected" ? "" : "text-muted-foreground"}`)
     );
 
-const Column = (h: H, { prefix, entries, active, selected }: { prefix: string; entries: readonly Entry[] | null; active: string | null; selected: string | null }) =>
-  h.div
+const Note = (h: H, text: string, italic: boolean) =>
+  h.p.class("px-3 py-1 text-muted-foreground", italic && "italic").children(text);
+
+const Column = (
+  h: H,
+  { prefix, loaded, sort, active, selected }: { prefix: string; loaded: Loaded; sort: Sort; active: string | null; selected: string | null }
+) => {
+  const entries = loaded._tag === "Loaded" ? sortEntries(loaded.listing.entries, sort) : [];
+  return h.div
     .key(`column:${prefix}`)
     .class("h-full w-[220px] shrink-0 overflow-y-auto border-r py-1")
-    .attrs({ role: "listbox", "aria-label": nameOfPrefix(prefix), "aria-describedby": "keyboard-help" })
+    .attrs({ role: "listbox", "aria-label": prefix === "" ? "share" : nameOf(prefix), "aria-describedby": "keyboard-help" })
     .children(
-      entries === null
-        ? h.p.class("px-3 py-1 text-muted-foreground italic").children("Loading...")
-        : entries.length === 0
-          ? h.p.class("px-3 py-1 text-muted-foreground").children("Empty")
-          : entries.map((entry) =>
-              h.lazy(Item, entry, entry.key === selected ? "selected" : entry.key === active ? "open" : "none")
-            )
+      loaded._tag === "Loading"
+        ? Note(h, "Loading...", true)
+        : loaded._tag === "Failed"
+          ? Note(h, "Could not load this folder", false)
+          : entries.length === 0
+            ? Note(h, "Empty", false)
+            : entries.map((entry) =>
+                h.lazy(Item, entry, entry.key === selected ? "selected" : entry.key === active ? "open" : "none")
+              )
     );
+};
 
 /** Finder column view: one listbox per folder from the path down to the selection, then a preview. */
-export const ColumnView = (
-  h: H,
-  { model, lookup, now }: { model: BrowserModel; lookup: Lookup; now: Date }
-) => {
+export const ColumnView = (h: H, { model, lookup, now }: { model: BrowserModel; lookup: Lookup; now: Date }) => {
   const chain = columnChain(model.path, model.selected);
   const selectedEntry = model.selected === null ? undefined : findEntry(lookup, model.selected);
   return h.div
     .ref(ViewRef)
-    .class("flex h-full min-w-max outline-none")
-    .attrs({ tabindex: model.selected === null ? "0" : "-1", "aria-label": "Columns" })
+    .class("flex h-full min-w-max outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset")
+    // the view is the tab stop whenever no selected item is on screen to hold it
+    .attrs({ tabindex: selectedEntry === undefined ? "0" : "-1", "aria-label": "Columns" })
     .on("keydown", keyMessage(model.typeahead.typed !== ""), { preventDefault: true })
     .children(
-      chain.map((prefix, i) => {
-        const loaded = lookup(prefix);
-        return Column(h, {
-          prefix,
-          entries: loaded._tag === "Loaded" ? sortEntries(loaded.listing.entries, model.sort) : null,
-          active: chain[i + 1] ?? null,
-          selected: model.selected,
-        });
-      }),
-      selectedEntry && !isFolderKey(selectedEntry.key) && PreviewPane(h, { entry: selectedEntry, now })
+      chain.map((prefix, i) =>
+        Column(h, { prefix, loaded: lookup(prefix), sort: model.sort, active: chain[i + 1] ?? null, selected: model.selected })
+      ),
+      selectedEntry &&
+        !isFolderKey(selectedEntry.key) &&
+        PreviewPane(h, { entry: selectedEntry, now, typing: model.typeahead.typed !== "" })
     );
 };

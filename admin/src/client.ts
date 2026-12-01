@@ -1,7 +1,7 @@
 import { Command, Query } from "@effect/ui";
 import { Context, Effect, Layer, Schema } from "effect";
 import { HttpApiClient } from "effect/http-api";
-import { AdminApi, BadPrefix, FolderNotFound, Listing, Session } from "../../src/api/schema.ts";
+import { AdminApi, BadPrefix, FolderNotFound, Listing } from "../../src/api/schema.ts";
 
 /**
  * The API could not be reached or answered something unexpected. An expired Access session lands
@@ -9,16 +9,16 @@ import { AdminApi, BadPrefix, FolderNotFound, Listing, Session } from "../../src
  */
 export class Unreachable extends Schema.TaggedError<Unreachable>()("Unreachable", { message: Schema.String }) {}
 
-export const ListDirError = Schema.Union([BadPrefix, FolderNotFound, Unreachable]);
-export type ListDirError = typeof ListDirError.Type;
+const ListDirError = Schema.Union([BadPrefix, FolderNotFound, Unreachable]);
+type ListDirError = typeof ListDirError.Type;
 
 const unreachable = (cause: { readonly message: string }) => Effect.fail(new Unreachable({ message: cause.message }));
 
-export class AdminClient extends Context.Service<
+class AdminClient extends Context.Service<
   AdminClient,
   {
-    readonly list: (prefix: string) => Effect.Effect<Listing, ListDirError>;
-    readonly session: Effect.Effect<Session, Unreachable>;
+    /** `fresh`: the server rebuilds its index before it answers. */
+    readonly list: (prefix: string, fresh?: boolean) => Effect.Effect<Listing, ListDirError>;
   }
 >()("admin/AdminClient") {
   static readonly layer = Layer.effect(
@@ -27,20 +27,17 @@ export class AdminClient extends Context.Service<
       // a relative base fails to parse, so the client needs the page origin
       const client = yield* HttpApiClient.make(AdminApi, { baseUrl: location.origin });
       return AdminClient.of({
-        list: (prefix) =>
-          client.files.list({ query: { prefix } }).pipe(
+        list: (prefix, fresh = false) =>
+          client.files.list({ query: fresh ? { prefix, fresh: "1" } : { prefix } }).pipe(
             Effect.catchTags({
               HttpClientError: unreachable,
               SchemaError: unreachable,
             })
           ),
-        session: client.files.session().pipe(Effect.catch(unreachable)),
       });
     })
   );
 }
-
-export interface Session extends Schema.Schema.Type<typeof Session> {}
 
 export class ListDir extends Query.Service<ListDir>()("admin/ListDir", {
   args: { prefix: Schema.String },
@@ -56,20 +53,16 @@ export class ListDir extends Query.Service<ListDir>()("admin/ListDir", {
   );
 }
 
-export class GetSession extends Query.Service<GetSession>()("admin/GetSession", {
-  success: Session,
-  error: Unreachable,
-  staleTime: "1 hour",
+/** Rebuilds the server's index, then drops every cached listing so the watched folders refetch. */
+export class RefreshListings extends Command.Service<RefreshListings>()("admin/RefreshListings", {
+  invalidates: () => [ListDir],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const admin = yield* AdminClient;
-      return () => admin.session;
+      return () => Effect.ignore(admin.list("", true));
     })
   );
 }
 
-/** Drops every cached listing, so the watched folders refetch from the server's index. */
-export const RefreshListings = Command.make("admin/RefreshListings", {}, () => ListDir.invalidate());
-
-export const queriesLayer = Layer.mergeAll(ListDir.layer, GetSession.layer).pipe(Layer.provide(AdminClient.layer));
+export const queriesLayer = Layer.mergeAll(ListDir.layer, RefreshListings.layer).pipe(Layer.provide(AdminClient.layer));

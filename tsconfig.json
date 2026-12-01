@@ -25,6 +25,9 @@
   },
   "exclude": [
     "src",
+    "admin",
+    "dist",
+    ".scratch",
     "node_modules"
   ]
 }

@@ -1,0 +1,4 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@custom-variant dark (@media (prefers-color-scheme: dark));

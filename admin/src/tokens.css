@@ -77,7 +77,10 @@
   html,
   body {
     @apply h-full bg-background text-foreground font-sans antialiased;
-    font-size: 13px;
+  }
+  /* 13px at the default 16px, and it still follows the user's font size setting */
+  html {
+    font-size: 81.25%;
   }
   #app {
     height: 100%;

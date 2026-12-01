@@ -59,14 +59,23 @@ const OpenTab = Command.make("admin/OpenTab", { args: { url: Schema.String } }, 
   Effect.sync(() => void window.open(url, "_blank", "noopener,noreferrer"))
 );
 
+const titleOf = (path: string) => (path === "" ? "share" : `${path.slice(0, -1)} - share`);
+
+const SetTitle = Command.make("admin/SetTitle", { args: { path: Schema.String } }, ({ path }) =>
+  Effect.sync(() => void (document.title = titleOf(path)))
+);
+
+/** The title is set after `pushState`, so each history entry keeps its own folder name. */
 const WriteHash = Command.make(
   "admin/WriteHash",
-  { args: { hash: Schema.String, push: Schema.Boolean } },
-  ({ hash, push }) =>
+  { args: { hash: Schema.String, push: Schema.Boolean, path: Schema.String } },
+  ({ hash, push, path }) =>
     Effect.sync(() => {
-      if (location.hash === hash) return;
-      if (push) history.pushState(null, "", hash);
-      else history.replaceState(null, "", hash);
+      if (location.hash !== hash) {
+        if (push) history.pushState(null, "", hash);
+        else history.replaceState(null, "", hash);
+      }
+      document.title = titleOf(path);
     })
 );
 
@@ -98,7 +107,6 @@ const MOVES: Partial<Record<Shortcut, Move>> = {
 /** Sizes and dates read best largest and newest first, as in Finder. */
 const firstDir = (by: SortKey) => (by === "size" || by === "modified" ? "desc" : "asc");
 
-/** The folder column the selection sits in (column view), or the path when nothing is selected. */
 const activeColumn = (model: BrowserModel) =>
   model.selected !== null && model.selected.startsWith(model.path) && model.selected !== model.path
     ? parentOf(model.selected)
@@ -109,7 +117,6 @@ const sortedIn = (lookup: Lookup, prefix: string, model: BrowserModel) => {
   return loaded._tag === "Loaded" ? sortEntries(loaded.listing.entries, model.sort) : [];
 };
 
-/** Entries the arrow keys walk through, in display order. */
 const navigable = (model: BrowserModel, lookup: Lookup): readonly Entry[] =>
   model.view === "list"
     ? entryRows(visibleRows({ root: model.path, lookup, expanded: new Set(model.expanded), sort: model.sort })).map(
@@ -117,7 +124,6 @@ const navigable = (model: BrowserModel, lookup: Lookup): readonly Entry[] =>
       )
     : sortedIn(lookup, activeColumn(model), model);
 
-/** Folders below `path` to expand so the list view shows `selected`. */
 const expansionFor = (path: string, selected: string | null) =>
   selected === null ? [] : ancestorsOf(selected).filter((prefix) => prefix.length > path.length && prefix.startsWith(path));
 
@@ -169,7 +175,12 @@ const browserView = BrowserDef.view((h, model) => {
     ),
     StatusBar(h, { listing, failed: current._tag === "Failed", selected }),
     KeyboardHelp(h),
-    QuickLook(h, { entry: selected, open: model.quickLook, typing: model.typeahead.typed !== "" })
+    QuickLook(h, {
+      entry: selected,
+      open: model.quickLook,
+      typing: model.typeahead.typed !== "",
+      failed: selected !== undefined && model.failedPreviews.includes(selected.key),
+    })
   );
 });
 
@@ -185,25 +196,28 @@ export const Browser = BrowserDef.make({
       selected: null,
       quickLook: false,
       typeahead: Typeahead.initial,
-    }).run(HtmlCommand.focus(ViewRef, silent));
+      failedPreviews: [],
+    }).run(HtmlCommand.focus(ViewRef, silent), SetTitle.make({ path }).pipe(Command.asNoop));
   },
   update: ($, message) => {
     const lookup = lookupIn($.queries.dirs);
     const model = $.model;
 
     const syncHash = (next: BrowserModel, push: boolean) =>
-      WriteHash.make({ hash: encodeHash(next), push }).pipe(Command.asNoop);
+      WriteHash.make({ hash: encodeHash(next), push, path: next.path }).pipe(Command.asNoop);
 
     const select = (key: string | null) =>
       key === null || key === model.selected
         ? $.evolve({ selected: key })
         : $.evolve({ selected: key }).run(...(model.quickLook ? [] : focusRow(key)));
 
+    /** A row can take focus only once its folder is loaded; until then the view holds it, so keys keep working. */
     const navigate = (path: string, selected: string | null = null) => {
       const next = { ...model, path, selected, expanded: [], quickLook: false };
+      const rowShown = selected !== null && lookup(path)._tag === "Loaded";
       return $.evolve({ path, selected, expanded: [], quickLook: false }).run(
         syncHash(next, true),
-        ...(selected === null ? [HtmlCommand.focus(ViewRef, silent, { preventScroll: true })] : focusRow(selected))
+        ...(rowShown ? focusRow(selected) : [HtmlCommand.focus(ViewRef, silent, { preventScroll: true })])
       );
     };
 
@@ -221,6 +235,12 @@ export const Browser = BrowserDef.make({
           ? navigate(entry.key)
           : $.model
         : $.run(OpenTab.make({ url: entry.url }).pipe(Command.asNoop));
+    };
+
+    /** Cmd+Down enters any folder, a share too; Enter opens a share's public page. */
+    const enter = (key: string) => {
+      const entry = findEntry(lookup, key);
+      return entry?._tag === "Folder" ? navigate(entry.key) : open(key);
     };
 
     const copy = (key: string | null, preferSelection: boolean) => {
@@ -285,6 +305,8 @@ export const Browser = BrowserDef.make({
           return left();
         case "open":
           return model.selected === null ? $.model : open(model.selected);
+        case "enter":
+          return model.selected === null ? $.model : enter(model.selected);
         case "parent":
           return model.path === "" ? $.model : navigate(parentOf(model.path), model.path);
         case "copy":
@@ -309,7 +331,8 @@ export const Browser = BrowserDef.make({
         // the focused row may unmount, so focus moves to what the new location shows
         if (path !== model.path)
           return $.evolve({ path, view, sort, selected: null, expanded: [], quickLook: false }).run(
-            HtmlCommand.focus(ViewRef, silent, { preventScroll: true })
+            HtmlCommand.focus(ViewRef, silent, { preventScroll: true }),
+            SetTitle.make({ path }).pipe(Command.asNoop)
           );
         if (view !== model.view) return $.evolve({ ...viewChange(view), sort }).run(...focusCurrent());
         return $.evolve({ sort });
@@ -322,7 +345,7 @@ export const Browser = BrowserDef.make({
       ChoseSortKey: ({ by }) => (by === model.sort.by ? $.model : setSort({ by, dir: firstDir(by) })),
       ClickedViewButton: ({ view }) => setView(view),
       ClickedPathLink: ({ prefix }) => navigate(prefix),
-      ClickedRefresh: () => $.run(RefreshListings.make().pipe(Command.asNoop)),
+      ClickedRefresh: () => $.evolve({ failedPreviews: [] }).run(RefreshListings.make().pipe(Command.asNoop)),
       ClickedReload: () => $.run(Reload.make().pipe(Command.asNoop)),
       ClickedCopyUrl: ({ key }) => copy(key, false),
       ClickedQuickLook: ({ key }) => $.evolve({ selected: key, quickLook: true }),
@@ -347,6 +370,8 @@ export const Browser = BrowserDef.make({
       ClosedQuickLook: () => closeQuickLook(),
       CompletedCopy: ({ copied }) =>
         $.send(ToastProvider, copied ? toast("URL copied", "success") : toast("Could not copy to the clipboard", "error")),
+      FailedPreview: ({ key }) =>
+        model.failedPreviews.includes(key) ? $.model : $.evolve({ failedPreviews: [...model.failedPreviews, key] }),
     });
   },
   subscriptions: () => [hashChanges],

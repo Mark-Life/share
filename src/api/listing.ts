@@ -1,11 +1,10 @@
 import { ADMIN_PATH, encodeSegments, publicPath } from "../../skills/share/scripts/meta.ts";
 import { isCrawlable } from "../robots.ts";
-import { nameOf } from "./paths.ts";
+import { nameOf, WORKER_FILES } from "./paths.ts";
 import type { BucketIndex, FolderNode, IndexedFile } from "./index.ts";
 import type { Entry, Folder, File, Listing, Robots } from "./schema.ts";
 
-/** Root paths the Worker answers itself, so an object stored there is never served. */
-const SHADOWED_ROOT = new Set(["robots.txt", "favicon.svg"]);
+const SHADOWED_ROOT: ReadonlySet<string> = new Set(Object.values(WORKER_FILES));
 
 const encodePath = (key: string) => `/${encodeSegments(key)}`;
 
@@ -56,7 +55,6 @@ const isVisible = (node: FolderNode) => node.files > 0 || node.shares > 0;
 
 export const isValidPrefix = (prefix: string) => prefix === "" || prefix.endsWith("/");
 
-/** The listing of one folder, or undefined when it does not exist or has nothing to show. */
 export const childrenOf = (index: BucketIndex, prefix: string): Omit<Listing, "email"> | undefined => {
   const node = index.folders.get(prefix);
   if (!node || (prefix !== "" && !isVisible(node))) return undefined;

@@ -1,6 +1,6 @@
-import type { Entry, Listing } from "../../src/api/schema.ts";
+import type { Entry, Folder, Listing } from "../../src/api/schema.ts";
 import { sizeText } from "./EntryParts.ts";
-import { formatSize, shownName } from "./format.ts";
+import { formatSize, JUNK_PREFIX, shownName } from "./format.ts";
 import { Icon, type IconName } from "./icons.ts";
 import { BrowserMessage, type BrowserModel, type H } from "./model.ts";
 import { isSortKey, SORT_KEYS, sortEntries, type Sort, type SortKey, type View } from "./tree.ts";
@@ -53,6 +53,7 @@ const PathBar = (h: H, path: string) =>
             )
             .attrs({
               type: "button",
+              title: i === 0 ? "share" : shownName(name),
               ...(i === 0 ? { "aria-label": "share" } : {}),
               ...(i === all.length - 1 ? { "aria-current": "location" } : {}),
             })
@@ -106,27 +107,26 @@ const SidebarItem = (h: H, { name, prefix, icon, active }: { name: string; prefi
   h.li.key(prefix).children(
     h.button
       .class(
-        "flex h-6 w-full items-center gap-2 rounded-md px-2 text-left",
+        "flex min-h-6 w-full items-center gap-2 rounded-md px-2 text-left pointer-coarse:min-h-10",
         active ? "bg-sidebar-accent font-medium" : "hover:bg-sidebar-accent/60"
       )
-      .attrs({ type: "button", ...(active ? { "aria-current": "page" } : {}) })
+      .attrs({ type: "button", title: shownName(name), ...(active ? { "aria-current": "page" } : {}) })
       .on("click", BrowserMessage.ClickedPathLink({ prefix }))
       .children(Icon(h, icon, "size-4 text-primary"), h.span.class("truncate").children(h.bdi(shownName(name))))
   );
 
-/** Top-level folders, from the root listing. */
 export const Sidebar = (h: H, { root, path }: { root: Listing | null; path: string }) => {
-  const top = root ? sortEntries(root.entries, { by: "name", dir: "asc" }).filter((e) => e._tag === "Folder") : [];
+  const top = root ? sortEntries(root.entries, { by: "name", dir: "asc" }).filter((e): e is Folder => e._tag === "Folder") : [];
   return h.aside.class("hidden w-52 shrink-0 overflow-y-auto border-r bg-sidebar p-2 md:block").attrs({ "aria-label": "Folders" }).children(
-    h.p.class("px-2 pt-1 pb-1 text-[11px] font-semibold text-muted-foreground").children("Locations"),
+    h.p.class("px-2 pt-1 pb-1 text-[0.85rem] font-semibold text-muted-foreground").children("Locations"),
     h.ul.children(SidebarItem(h, { name: "share", prefix: "", icon: "home", active: path === "" })),
-    h.p.class("px-2 pt-3 pb-1 text-[11px] font-semibold text-muted-foreground").children("Folders"),
+    h.p.class("px-2 pt-3 pb-1 text-[0.85rem] font-semibold text-muted-foreground").children("Folders"),
     h.ul.class("space-y-px").children(
       top.map((folder) =>
         SidebarItem(h, {
           name: folder.name,
           prefix: folder.key,
-          icon: folder.key === "junk/" ? "trash" : folder._tag === "Folder" && folder.share ? "share" : "folder",
+          icon: folder.key === JUNK_PREFIX ? "trash" : folder.share ? "share" : "folder",
           active: path.startsWith(folder.key),
         })
       )
@@ -167,9 +167,13 @@ export const StatusBar = (
 ) => {
   const count = listing?.entries.length ?? 0;
   const bytes = listing?.folder?.bytes ?? listing?.entries.reduce((sum, e) => sum + (e._tag === "Folder" ? e.bytes : e.size), 0) ?? 0;
-  return h.footer.class("flex h-6 shrink-0 items-center gap-3 border-t bg-sidebar px-3 text-[11px] text-muted-foreground").children(
+  return h.footer.class("flex min-h-6 shrink-0 items-center gap-3 border-t bg-sidebar px-3 text-[0.85rem] text-muted-foreground").children(
     h.span.children(listing ? `${count} ${count === 1 ? "item" : "items"}, ${formatSize(bytes)}` : failed ? "Could not load" : "Loading..."),
-    selected && h.span.class("min-w-0 truncate").children("Selected: ", h.bdi(shownName(selected.name)), `, ${sizeText(selected)}`),
+    selected &&
+      h.span
+        .class("min-w-0 truncate")
+        .attrs({ title: shownName(selected.name) })
+        .children("Selected: ", h.bdi(shownName(selected.name)), `, ${sizeText(selected)}`),
     h.span.class("flex-1"),
     listing && h.span.children(`Indexed ${new Date(listing.indexedAt).toLocaleTimeString()}`)
   );
@@ -180,5 +184,5 @@ export const KeyboardHelp = (h: H) =>
     .attrs({ id: "keyboard-help" })
     .class("sr-only")
     .children(
-      `Arrow keys move. Right and Left open and close folders. Enter opens. ${MOD} C copies the URL. Space shows Quick Look. ${ALT} 1 and ${ALT} 2 switch views. Tab reaches the sort controls.`
+      `Arrow keys move. Right and Left open and close folders. Enter opens. ${MOD} Down enters a folder, ${MOD} Up goes to its parent. ${MOD} C copies the URL. Space shows Quick Look. ${ALT} 1 and ${ALT} 2 switch views. Tab reaches the sort controls.`
     );

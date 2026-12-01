@@ -22,7 +22,7 @@ bun install
 bun run deploy   # builds the admin app, then alchemy deploy --stage prod
 ```
 
-Checks: `bun run typecheck` and `bun run test`. The admin app lives in `admin/` (Effect UI, Vite, Tailwind); `bun run build:admin` writes it to `dist/admin`, which the Worker serves as static assets after the Access check.
+Checks: `bun run typecheck` and `bun run test`. The admin app lives in `admin/` (Effect UI, Vite, Tailwind); `bun run build:admin` empties `dist/` and writes the app to `dist/admin`, which the Worker serves as static assets after the Access check.
 
 State lives in Cloudflare (`Cloudflare.state()`), so any machine logged in with `alchemy profile` can deploy. The stack also owns the Zero Trust team (`mark-life.cloudflareaccess.com`) and its Cloudflare login method.
 

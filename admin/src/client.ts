@@ -1,5 +1,5 @@
 import { Command, Query } from "@effect/ui";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Ref, Schema } from "effect";
 import { HttpApiClient } from "effect/http-api";
 import { AdminApi, BadPrefix, FolderNotFound, Listing } from "../../src/api/schema.ts";
 
@@ -17,8 +17,9 @@ const unreachable = (cause: { readonly message: string }) => Effect.fail(new Unr
 class AdminClient extends Context.Service<
   AdminClient,
   {
-    /** `fresh`: the server rebuilds its index before it answers. */
-    readonly list: (prefix: string, fresh?: boolean) => Effect.Effect<Listing, ListDirError>;
+    readonly list: (prefix: string) => Effect.Effect<Listing, ListDirError>;
+    /** Rebuilds the server index. Later lists ask for an index at least this new, whichever isolate answers. */
+    readonly refresh: Effect.Effect<Listing, ListDirError>;
   }
 >()("admin/AdminClient") {
   static readonly layer = Layer.effect(
@@ -26,14 +27,18 @@ class AdminClient extends Context.Service<
     Effect.gen(function* () {
       // a relative base fails to parse, so the client needs the page origin
       const client = yield* HttpApiClient.make(AdminApi, { baseUrl: location.origin });
+      const since = yield* Ref.make<string | undefined>(undefined);
+      const call = (query: Parameters<typeof client.files.list>[0]["query"]) =>
+        client.files.list({ query }).pipe(
+          Effect.catchTags({
+            HttpClientError: unreachable,
+            SchemaError: unreachable,
+          })
+        );
       return AdminClient.of({
-        list: (prefix, fresh = false) =>
-          client.files.list({ query: fresh ? { prefix, fresh: "1" } : { prefix } }).pipe(
-            Effect.catchTags({
-              HttpClientError: unreachable,
-              SchemaError: unreachable,
-            })
-          ),
+        list: (prefix) =>
+          Effect.flatMap(Ref.get(since), (at) => call(at === undefined ? { prefix } : { prefix, since: at })),
+        refresh: call({ prefix: "", fresh: "1" }).pipe(Effect.tap((listing) => Ref.set(since, listing.indexedAt))),
       });
     })
   );
@@ -60,7 +65,7 @@ export class RefreshListings extends Command.Service<RefreshListings>()("admin/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const admin = yield* AdminClient;
-      return () => Effect.ignore(admin.list("", true));
+      return () => Effect.ignore(admin.refresh);
     })
   );
 }

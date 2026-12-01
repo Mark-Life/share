@@ -74,13 +74,19 @@ describe("previewKind", () => {
   test("by extension, content type and url", () => {
     expect(previewKind(file("a.svg"))).toBe("image");
     expect(previewKind(file("a.mp4"))).toBe("video");
-    expect(previewKind(file("doc.pdf"))).toBe("pdf");
+    expect(previewKind(file("doc.pdf", "application/pdf"))).toBe("pdf");
     expect(previewKind(file("page.html"))).toBe("html");
     expect(previewKind(file("blob", "image/webp"))).toBe("image");
     expect(previewKind(file("x.bin"))).toBe("none");
     expect(previewKind(file("a.png", null, null))).toBe("none");
     expect(previewKind(folder(share("clip.mp4"), "/f/clip.mp4"))).toBe("video");
     expect(previewKind(folder(null))).toBe("html");
+  });
+  test("PDF frames need a stored application/pdf type", () => {
+    expect(previewKind(file("doc.pdf"))).toBe("none");
+    expect(previewKind(file("x.pdf", "text/html"))).toBe("html");
+    expect(previewKind(file("blob", "application/pdf"))).toBe("pdf");
+    expect(previewKind(folder(share("doc.pdf"), "/f/doc.pdf"))).toBe("none");
   });
   test("CSV has no preview: browsers download text/csv, and the sandbox blocks it", () => {
     expect(previewKind(file("data.csv"))).toBe("none");

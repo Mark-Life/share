@@ -1,8 +1,6 @@
 import { CRAWL_PREFIX } from "../skills/share/scripts/meta.ts";
 import { crawlPrefixesFromKeys } from "./robots.ts";
 
-export { isCrawlable } from "./robots.ts";
-
 /** How long one isolate trusts its list of crawlable shares. */
 const CRAWL_TTL_MS = 60_000;
 

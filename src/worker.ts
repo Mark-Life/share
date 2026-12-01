@@ -2,7 +2,9 @@ import { CRAWL_PREFIX, META_FILE } from "../skills/share/scripts/meta.ts";
 import { accessUser } from "./access.ts";
 import type { BucketLike } from "./api/bucket.ts";
 import { adminGate, isAdminPath } from "./api/gate.ts";
-import { crawlablePrefixes, isCrawlable } from "./crawl.ts";
+import { WORKER_FILES } from "./api/paths.ts";
+import { crawlablePrefixes } from "./crawl.ts";
+import { isCrawlable } from "./robots.ts";
 import { FAVICON_SVG, LANDING_HTML } from "./landing.ts";
 
 export interface Env {
@@ -87,12 +89,12 @@ export default {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method not allowed", { status: 405 });
     }
-    if (url.pathname === "/robots.txt") {
+    if (url.pathname === `/${WORKER_FILES.robots}`) {
       const body = robotsTxt(await crawlablePrefixes(env.BUCKET));
       return new Response(body, { headers: { "content-type": "text/plain", "cache-control": ROBOTS_CACHE } });
     }
     if (url.pathname === "/") return page(LANDING_HTML, "text/html; charset=utf-8");
-    if (url.pathname === "/favicon.svg") return page(FAVICON_SVG, "image/svg+xml");
+    if (url.pathname === `/${WORKER_FILES.favicon}`) return page(FAVICON_SVG, "image/svg+xml");
     if (isAdminPath(url.pathname)) return admin(env)(request);
     return serveObject({ request, env, url });
   },

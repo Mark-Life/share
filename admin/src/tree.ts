@@ -13,7 +13,6 @@ export type View = "list" | "columns";
 
 export const DEFAULT_SORT: Sort = { by: "name", dir: "asc" };
 
-/** What the client knows about one folder's listing. */
 export type Loaded =
   | { readonly _tag: "Loaded"; readonly listing: Listing }
   | { readonly _tag: "Loading" }
@@ -141,7 +140,6 @@ export const nextFocus = (keys: readonly string[], selected: string | null, move
   }
 };
 
-/** Column view: the folder shown in each column, from `path` down to the selected folder. */
 export const columnChain = (path: string, selected: string | null) => {
   if (selected === null || !selected.startsWith(path) || selected === path) return [path];
   const deeper = [...ancestorsOf(selected), ...(isFolderKey(selected) ? [selected] : [])].filter(

@@ -32,7 +32,6 @@ const ADMIN_HEADERS = {
 };
 
 interface AdminGate {
-  /** Email of the Access user, or undefined when the token is missing or invalid. */
   readonly verify: (request: Request) => Promise<string | undefined>;
   readonly api: (request: Request, email: string) => Promise<Response>;
   readonly assets: (request: Request) => Promise<Response>;

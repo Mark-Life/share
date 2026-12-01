@@ -1,13 +1,32 @@
 import type { Entry } from "../../src/api/schema.ts";
-import { formatDate, formatSize, isJunk, JUNK_NOTE, junkExpiry, kindOf, previewKind, shownName } from "./format.ts";
+import { formatDate, formatSize, isJunk, JUNK_NOTE, JUNK_PREFIX, junkExpiry, previewKind, shownName } from "./format.ts";
 import { Icon, type IconName } from "./icons.ts";
 import { BrowserMessage, type H } from "./model.ts";
 
 const iconOf = (entry: Entry): IconName => {
-  if (entry._tag === "Folder") return entry.share ? "share" : entry.key === "junk/" ? "trash" : "folder";
+  if (entry._tag === "Folder") return entry.share ? "share" : entry.key === JUNK_PREFIX ? "trash" : "folder";
   const kind = previewKind(entry);
   return kind === "image" ? "image" : kind === "video" ? "video" : "file";
 };
+
+/**
+ * Row look by state. Focus shows as an outline, so a focused row differs from a selected one. In forced
+ * colors, selection keeps the system Highlight, and open folders get an outline, since author backgrounds go.
+ */
+export const rowState = (state: "selected" | "open" | "none") =>
+  [
+    "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2",
+    "forced-colors:focus-visible:outline-[CanvasText]",
+    state === "selected"
+      ? "bg-selection text-selection-foreground focus-visible:outline-selection-foreground forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:focus-visible:outline-[HighlightText]"
+      : "focus-visible:outline-ring focus-visible:bg-accent",
+    state === "open" && "bg-sidebar-accent forced-colors:outline-solid forced-colors:outline-1 forced-colors:-outline-offset-1",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** Rows and their buttons grow on touch screens to reach 24px targets and more. */
+export const ROW_HEIGHT = "min-h-[1.7rem] pointer-coarse:min-h-10";
 
 export const EntryIcon = (h: H, entry: Entry, selected: boolean) =>
   Icon(
@@ -29,7 +48,6 @@ const RobotsMark = (h: H, entry: Entry) =>
         .attrs({ title: ROBOTS_TITLE[entry.robots], "aria-label": ROBOTS_TITLE[entry.robots], role: "img" })
         .children(Icon(h, "globe", "size-3"));
 
-/** Name, share badge and title, robots and junk marks. Names render as text only, isolated for bidi. */
 export const EntryLabel = (h: H, entry: Entry, selected: boolean) => {
   const share = entry._tag === "Folder" ? entry.share : null;
   const dim = selected ? "opacity-80" : "text-muted-foreground";
@@ -37,14 +55,14 @@ export const EntryLabel = (h: H, entry: Entry, selected: boolean) => {
     EntryIcon(h, entry, selected),
     share
       ? h.span.class("flex min-w-0 items-baseline gap-1.5").children(
-          h.span.class("truncate font-medium").children(h.bdi(shownName(share.title))),
-          h.span.class("truncate text-xs", dim).children(h.bdi(shownName(entry.name)))
+          h.span.class("truncate font-medium").attrs({ title: shownName(share.title) }).children(h.bdi(shownName(share.title))),
+          h.span.class("truncate text-xs", dim).attrs({ title: shownName(entry.name) }).children(h.bdi(shownName(entry.name)))
         )
-      : h.span.class("truncate").children(h.bdi(shownName(entry.name))),
+      : h.span.class("truncate").attrs({ title: shownName(entry.name) }).children(h.bdi(shownName(entry.name))),
     share &&
       h.span
         .class(
-          "shrink-0 rounded-sm px-1 text-[10px] font-semibold uppercase leading-[14px] tracking-wide",
+          "shrink-0 rounded-sm px-1 text-[0.75rem] font-semibold uppercase leading-[1.4] tracking-wide",
           selected ? "bg-selection-foreground/20" : "bg-accent text-primary"
         )
         .children("Share"),
@@ -55,7 +73,7 @@ export const EntryLabel = (h: H, entry: Entry, selected: boolean) => {
         .attrs({ title: "_meta.json is missing fields or is not JSON", role: "img", "aria-label": "Broken share metadata" })
         .children(Icon(h, "warning", "size-3.5")),
     RobotsMark(h, entry),
-    entry.key === "junk/" && h.span.class("truncate text-xs", dim).children(JUNK_NOTE)
+    entry.key === JUNK_PREFIX && h.span.class("truncate text-xs", dim).children(JUNK_NOTE)
   );
 };
 
@@ -64,15 +82,13 @@ export const sizeText = (entry: Entry) =>
 
 export const dateText = (entry: Entry, now: Date) => (entry.modified === null ? "--" : formatDate(entry.modified, now));
 
-/** Tooltip for `junk/` files: when the lifecycle rule deletes them. */
 export const expiryTitle = (entry: Entry, now: Date) =>
   entry._tag === "File" && isJunk(entry.key)
     ? `Expires ${formatDate(junkExpiry(entry.modified).toISOString(), now)} (may lag up to a day)`
     : undefined;
 
-export const kindText = kindOf;
-
-const ACTION = "inline-flex size-5 items-center justify-center rounded-sm hover:bg-foreground/10 disabled:opacity-30";
+const ACTION =
+  "inline-flex size-5 items-center justify-center rounded-sm hover:bg-foreground/10 disabled:opacity-30 pointer-coarse:size-9";
 
 /** A handler with no message: the element becomes the innermost target, so the row's handler skips the event. */
 export const ignore = () => undefined;
@@ -83,7 +99,7 @@ export const ignore = () => undefined;
  */
 export const RowActions = (h: H, entry: Entry, visible: boolean) =>
   h.span
-    .class("flex shrink-0 items-center gap-0.5", visible ? "" : "opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100")
+    .class("flex shrink-0 items-center gap-0.5 pointer-coarse:gap-1", visible ? "" : "opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100")
     .attrs({ "aria-hidden": "true" })
     .children(
       h.button

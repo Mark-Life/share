@@ -17,7 +17,6 @@ export const ShareInfo = Schema.Struct({
 export interface ShareInfo extends Schema.Schema.Type<typeof ShareInfo> {}
 
 export const Folder = Schema.TaggedStruct("Folder", {
-  /** Ends with `/`. */
   key: Schema.String,
   name: Schema.String,
   /** Public URL path, or null when no public URL reaches the folder. */
@@ -46,11 +45,9 @@ export type Entry = typeof Entry.Type;
 
 export const Listing = Schema.Struct({
   prefix: Schema.String,
-  /** The listed folder itself; null at the root. */
   folder: Schema.NullOr(Folder),
   entries: Schema.Array(Entry),
   indexedAt: Schema.String,
-  /** The signed-in Access user, shown in the toolbar. */
   email: Schema.String,
 });
 export interface Listing extends Schema.Schema.Type<typeof Listing> {}
@@ -76,6 +73,8 @@ export const AdminApi = HttpApi.make("admin")
             prefix: Schema.String,
             /** `1` rebuilds the server index first, so Refresh never shows a cached tree. */
             fresh: Schema.optional(Schema.Literal("1")),
+            /** An `indexedAt` the answer must not be older than: other isolates rebuild after a Refresh. */
+            since: Schema.optional(Schema.String),
           },
           success: Listing,
           error: [BadPrefix, FolderNotFound],

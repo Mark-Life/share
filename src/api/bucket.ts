@@ -34,5 +34,4 @@ export interface BucketLike {
 
 export class Bucket extends Context.Service<Bucket, BucketLike>()("share/Bucket") {}
 
-/** Email of the user Cloudflare Access let in; set per request by the gate. */
 export class AdminUser extends Context.Service<AdminUser, { readonly email: string }>()("share/AdminUser") {}

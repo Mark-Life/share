@@ -1,4 +1,4 @@
-import { Cache, Clock, Context, Effect, Exit, Layer, Option, Schema } from "effect";
+import { Cache, Clock, Context, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import { CRAWL_PREFIX, META_FILE } from "../../skills/share/scripts/meta.ts";
 import { crawlPrefixesFromKeys } from "../robots.ts";
 import { Bucket, type BucketObject } from "./bucket.ts";
@@ -40,11 +40,13 @@ interface Draft extends Mutable<Omit<FolderNode, "folders" | "items">> {
 
 const isMeta = (key: string) => key === META_FILE || key.endsWith(`/${META_FILE}`);
 
-/** Prefixes that hold a `_meta.json`; a root `_meta.json` is not a share. */
+/** A root `_meta.json` is not a share. */
+const isShareMeta = (key: string) => key.endsWith(`/${META_FILE}`) && !key.startsWith(CRAWL_PREFIX);
+
+const prefixOfMeta = (key: string) => key.slice(0, -META_FILE.length);
+
 export const sharePrefixes = (objects: readonly Pick<BucketObject, "key">[]) =>
-  objects
-    .filter((o) => o.key.endsWith(`/${META_FILE}`) && !o.key.startsWith(CRAWL_PREFIX))
-    .map((o) => o.key.slice(0, -META_FILE.length));
+  objects.filter((o) => isShareMeta(o.key)).map((o) => prefixOfMeta(o.key));
 
 const fallbackShare = (prefix: string): ShareInfo => ({
   title: nameOf(prefix),
@@ -56,7 +58,7 @@ const fallbackShare = (prefix: string): ShareInfo => ({
 
 const newer = (a: string | null, b: string) => (a === null || b > a ? b : a);
 
-/** Folder tree with rollups, from one full bucket listing. Pure. */
+/** Folder tree with rollups, from one full bucket listing and the shares found in it. Pure. */
 export const buildIndex = ({
   objects,
   shares,
@@ -116,8 +118,8 @@ export const buildIndex = ({
     }
   }
 
-  for (const prefix of sharePrefixes(objects)) {
-    ensure(prefix).share = shares.get(prefix) ?? fallbackShare(prefix);
+  for (const [prefix, share] of shares) {
+    ensure(prefix).share = share;
     for (const node of ancestors(prefix)) node.shares += 1;
   }
 
@@ -168,38 +170,36 @@ const listAll = Effect.fn("Index.listAll")(function* () {
   return objects;
 });
 
-const metaCacheKey = (object: Pick<BucketObject, "key" | "etag">) => `${object.etag}\n${object.key}`;
-
 export class IndexLoader extends Context.Service<
   IndexLoader,
   {
     readonly load: Effect.Effect<BucketIndex, BucketError, Bucket>;
-    /** Builds the index again now, for the browser's Refresh button. */
     readonly refresh: Effect.Effect<BucketIndex, BucketError, Bucket>;
   }
 >()("share/IndexLoader") {
-  /** One index per loader: 60s TTL, concurrent loads share one build, metas cached by key + etag. */
+  /** One index per loader: 60s TTL, concurrent loads share one build, metas cached by key + etag. Failures are not cached. */
   static readonly layer = Layer.effect(
     IndexLoader,
     Effect.gen(function* () {
-      const metas = yield* Cache.make({
-        capacity: 10_000,
-        requireServicesAt: "lookup",
-        lookup: Effect.fn("Index.readMeta")(function* (cacheKey: string) {
-          const key = cacheKey.slice(cacheKey.indexOf("\n") + 1);
+      const metas = yield* Cache.makeWith(
+        Effect.fn("Index.readMeta")(function* ({ key }: Pick<BucketObject, "key" | "etag">) {
           const bucket = yield* Bucket;
           const body = yield* bucketCall("get", () => bucket.get(key));
           const text = body === null ? null : yield* bucketCall("text", () => body.text());
-          return shareFromMeta(key.slice(0, -META_FILE.length), text);
+          return shareFromMeta(prefixOfMeta(key), text);
         }),
-      });
+        {
+          capacity: 10_000,
+          requireServicesAt: "lookup",
+          timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : 0),
+        }
+      );
 
       const build = Effect.fn("Index.build")(function* () {
         const objects = yield* listAll();
-        const metaObjects = objects.filter((o) => o.key.endsWith(`/${META_FILE}`) && !o.key.startsWith(CRAWL_PREFIX));
         const shares = yield* Effect.forEach(
-          metaObjects,
-          (o) => Effect.map(Cache.get(metas, metaCacheKey(o)), (share) => [o.key.slice(0, -META_FILE.length), share] as const),
+          objects.filter((o) => isShareMeta(o.key)),
+          ({ key, etag }) => Effect.map(Cache.get(metas, { key, etag }), (share) => [prefixOfMeta(key), share] as const),
           { concurrency: META_CONCURRENCY }
         );
         const now = yield* Clock.currentTimeMillis;

@@ -21,6 +21,7 @@ export const Shortcut = Schema.Literals([
   "right",
   "left",
   "open",
+  "enter",
   "parent",
   "copy",
   "quickLook",
@@ -31,7 +32,6 @@ export const Shortcut = Schema.Literals([
 export type Shortcut = typeof Shortcut.Type;
 
 export const BrowserModel = Schema.Struct({
-  /** Current folder, mirrored in the URL hash. */
   path: Schema.String,
   view: ViewSchema,
   sort: Schema.Struct({ by: SortKeySchema, dir: Schema.Literals(["asc", "desc"]) }),
@@ -39,6 +39,8 @@ export const BrowserModel = Schema.Struct({
   selected: Schema.NullOr(Schema.String),
   quickLook: Schema.Boolean,
   typeahead: Typeahead.State,
+  /** Keys whose preview the browser could not load or play; they show the icon instead. */
+  failedPreviews: Schema.Array(Schema.String),
 });
 export interface BrowserModel extends Schema.Schema.Type<typeof BrowserModel> {}
 
@@ -60,12 +62,12 @@ export const BrowserMessage = UiSchema.TaggedEnum({
   ElapsedTypeahead: {},
   ClosedQuickLook: {},
   CompletedCopy: { copied: Schema.Boolean },
+  FailedPreview: { key: Schema.String },
 });
 export type BrowserMessage = typeof BrowserMessage.Type;
 
 export type H = Html.H<BrowserMessage>;
 
-/** One ref per row or column item, by key, so keyboard moves can focus and scroll it. */
 export const RowRef = Html.ref("Browser.row", "div");
 /** The file view itself; it takes focus while nothing is selected. */
 export const ViewRef = Html.ref("Browser.view", "div");
@@ -85,17 +87,16 @@ export const lookupIn =
         }),
     });
 
-/** The typed error of a failed listing, if any. */
 export const errorOf = (dirs: Dirs, prefix: string) =>
   Option.flatMap(dirs.get({ prefix }), ({ result }) => AsyncResult.error(result));
 
-/** Builds the key payload into a shortcut, or undefined to leave the key to the browser. */
 const shortcutOf = (key: Html.KeyPayload): Shortcut | undefined => {
   if (key.editable || key.composing) return undefined;
   if (key.meta || key.ctrl) {
     if (key.alt || key.shift) return undefined;
     if (key.key === "c" || key.key === "C") return "copy";
-    if (key.key === "o" || key.key === "O" || key.key === "ArrowDown") return "open";
+    if (key.key === "o" || key.key === "O") return "open";
+    if (key.key === "ArrowDown") return "enter";
     if (key.key === "ArrowUp") return "parent";
     return undefined;
   }
@@ -136,9 +137,7 @@ export const keyMessage = (typing: boolean) => (key: Html.KeyPayload) => {
   return undefined;
 };
 
-/** Keys a button acts on natively: Enter and Space click it. */
 export const BUTTON_KEYS: ReadonlySet<string> = new Set(["Enter", " "]);
-/** Keys media controls act on natively: play, seek and volume. */
 export const MEDIA_KEYS: ReadonlySet<string> = new Set([" ", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
 
 /**

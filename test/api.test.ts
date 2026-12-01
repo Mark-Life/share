@@ -95,3 +95,29 @@ test("fresh=1 rebuilds the index; a plain request reuses it", async () => {
   expect((await get("/admin/api/list?prefix=&fresh=1")).status).toBe(200);
   expect(calls.list).toBe(2);
 });
+
+test("a failed _meta.json read is not cached: the next request rebuilds", async () => {
+  const fake = fakeBucket(smallFixture());
+  let failures = 1;
+  const bucket = {
+    ...fake.bucket,
+    get: (key: string) => (failures-- > 0 ? Promise.reject(new Error("transient")) : fake.bucket.get(key)),
+  };
+  const api = makeApi();
+  apis.push(api);
+  const get = () =>
+    api.fetch({ request: new Request("https://share.example/admin/api/list?prefix="), bucket, email: "me@example.com" });
+  expect((await get()).status).toBe(500);
+  expect((await get()).status).toBe(200);
+});
+
+test("since rebuilds an index older than it, and only then", async () => {
+  const { calls, get, listPrefix } = setup();
+  const { indexedAt } = decodeListing(await (await listPrefix("")).json());
+  await get(`/admin/api/list?prefix=demos/&since=${encodeURIComponent(indexedAt)}`);
+  expect(calls.list).toBe(1);
+  const later = new Date(Date.parse(indexedAt) + 1000).toISOString();
+  const listing = decodeListing(await (await get(`/admin/api/list?prefix=&since=${encodeURIComponent(later)}`)).json());
+  expect(calls.list).toBe(2);
+  expect(listing.indexedAt >= indexedAt).toBe(true);
+});

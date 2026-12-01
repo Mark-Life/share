@@ -1,7 +1,7 @@
+import { JUNK_DAYS, JUNK_NS } from "../../skills/share/scripts/meta.ts";
 import type { Entry } from "../../src/api/schema.ts";
 
-const JUNK_PREFIX = "junk/";
-const JUNK_DAYS = 30;
+export const JUNK_PREFIX = `${JUNK_NS}/`;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type PreviewKind = "image" | "video" | "audio" | "pdf" | "html" | "text" | "none";
@@ -63,7 +63,6 @@ const byMediaType = (contentType: string | null) => {
   return type === "" ? undefined : BY_MEDIA_TYPE.find(([prefix]) => type.startsWith(prefix));
 };
 
-/** Finder-style kind: "Folder", "Share", or a document kind from the extension or content type. */
 export const kindOf = (entry: Entry) => {
   if (entry._tag === "Folder") return entry.share ? "Share" : "Folder";
   const ext = extensionOf(entry.name);
@@ -102,22 +101,29 @@ export const formatDate = (iso: string, now: Date) => {
   return `${label} at ${time.format(date)}`;
 };
 
-export const isJunk = (key: string) => key === JUNK_PREFIX || key.startsWith(JUNK_PREFIX);
+export const isJunk = (key: string) => key.startsWith(JUNK_PREFIX);
 
 /** When the lifecycle rule deletes a `junk/` object: upload + 30 days (R2 may lag up to a day). */
 export const junkExpiry = (uploadedIso: string) => new Date(new Date(uploadedIso).getTime() + JUNK_DAYS * DAY_MS);
 
 export const JUNK_NOTE = `Deleted ${JUNK_DAYS} days after upload`;
 
-/** How Quick Look shows an entry. Folders with a public page preview as HTML. */
+/**
+ * How Quick Look shows an entry. Folders with a public page preview as HTML. The PDF frame cannot be
+ * sandboxed (browser viewers refuse it), so `pdf` needs the stored type to be `application/pdf`:
+ * a `.pdf` stored as HTML would run on the admin origin. A share's entry type is unknown, so no PDF there.
+ */
 export const previewKind = (entry: Entry): PreviewKind => {
   if (entry.url === null) return "none";
   if (entry._tag === "Folder") {
     if (!entry.share) return "html";
     const ext = extensionOf(entry.share.entry);
-    return ext === "" ? "html" : (BY_EXTENSION[ext]?.[1] ?? "none");
+    const kind = ext === "" ? "html" : (BY_EXTENSION[ext]?.[1] ?? "none");
+    return kind === "pdf" ? "none" : kind;
   }
-  return BY_EXTENSION[extensionOf(entry.name)]?.[1] ?? byMediaType(entry.contentType)?.[2] ?? "none";
+  const byType = byMediaType(entry.contentType)?.[2];
+  const kind = BY_EXTENSION[extensionOf(entry.name)]?.[1] ?? byType ?? "none";
+  return kind === "pdf" && mediaType(entry.contentType) !== "application/pdf" ? (byType ?? "none") : kind;
 };
 
 const BIDI_CONTROLS = /[‎‏‪-‮⁦-⁩]/g;

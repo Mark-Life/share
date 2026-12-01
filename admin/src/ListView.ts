@@ -102,7 +102,7 @@ const EntryRow = (
         .children(
           Disclosure(h, entry, expanded),
           h.span.class("min-w-0 flex-1").children(EntryLabel(h, entry, selected)),
-          RowActions(h, entry, selected)
+          RowActions(h, entry, selected ? "always" : "hover")
         ),
       h.div.class("truncate px-2 text-right tabular-nums", !selected && "text-muted-foreground").attrs({ role: "gridcell" }).children(sizeText(entry)),
       h.div

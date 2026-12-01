@@ -42,10 +42,11 @@ const PreviewMedia = (h: H, entry: Entry, { size, typing, failed }: MediaOptions
       return size === "small"
         ? h.div.class("flex items-center justify-center py-8 text-muted-foreground").children(Icon(h, "file", "size-16"))
         : h.iframe.class(box, "bg-white").attrs({ src: url, title: entry.name });
+    // the browser's plain-text page follows the iframe's color scheme; HTML pages keep their own white page
     case "html":
     case "text":
       return h.iframe
-        .class(box, "rounded-sm border bg-white", size === "small" && "h-48")
+        .class(box, "rounded-sm border", kind === "html" ? "bg-white" : "bg-background", size === "small" && "h-48")
         .attrs({ src: url, title: entry.name, sandbox: kind === "html" ? "allow-scripts" : "", loading: "lazy" });
   }
 };

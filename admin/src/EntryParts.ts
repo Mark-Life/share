@@ -55,10 +55,10 @@ export const EntryLabel = (h: H, entry: Entry, selected: boolean) => {
     EntryIcon(h, entry, selected),
     share
       ? h.span.class("flex min-w-0 items-baseline gap-1.5").children(
-          h.span.class("truncate font-medium").attrs({ title: shownName(share.title) }).children(h.bdi(shownName(share.title))),
-          h.span.class("truncate text-xs", dim).attrs({ title: shownName(entry.name) }).children(h.bdi(shownName(entry.name)))
+          h.span.class("max-w-full shrink-0 truncate font-medium").attrs({ title: shownName(share.title) }).children(h.bdi(shownName(share.title))),
+          h.span.class("min-w-0 truncate text-xs", dim).attrs({ title: shownName(entry.name) }).children(h.bdi(shownName(entry.name)))
         )
-      : h.span.class("truncate").attrs({ title: shownName(entry.name) }).children(h.bdi(shownName(entry.name))),
+      : h.span.class("min-w-0 truncate").attrs({ title: shownName(entry.name) }).children(h.bdi(shownName(entry.name))),
     share &&
       h.span
         .class(
@@ -73,7 +73,7 @@ export const EntryLabel = (h: H, entry: Entry, selected: boolean) => {
         .attrs({ title: "_meta.json is missing fields or is not JSON", role: "img", "aria-label": "Broken share metadata" })
         .children(Icon(h, "warning", "size-3.5")),
     RobotsMark(h, entry),
-    entry.key === JUNK_PREFIX && h.span.class("truncate text-xs", dim).children(JUNK_NOTE)
+    entry.key === JUNK_PREFIX && h.span.class("min-w-0 shrink-[100] truncate text-xs", dim).children(JUNK_NOTE)
   );
 };
 
@@ -93,13 +93,20 @@ const ACTION =
 /** A handler with no message: the element becomes the innermost target, so the row's handler skips the event. */
 export const ignore = () => undefined;
 
+const ACTIONS_SHOWN = {
+  always: "flex",
+  hover: "flex opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100",
+  // takes no width until hover, so narrow columns keep it for the name
+  collapsed: "hidden group-hover:flex pointer-coarse:flex",
+} as const;
+
 /**
  * Copy URL, Quick Look and open in a new tab. Pointer only (tabindex -1, hidden from screen readers):
  * the keyboard has Cmd+C, Space and Enter. Always shown on touch screens, which have no hover.
  */
-export const RowActions = (h: H, entry: Entry, visible: boolean) =>
+export const RowActions = (h: H, entry: Entry, shown: keyof typeof ACTIONS_SHOWN) =>
   h.span
-    .class("flex shrink-0 items-center gap-0.5 pointer-coarse:gap-1", visible ? "" : "opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100")
+    .class("shrink-0 items-center gap-0.5 pointer-coarse:gap-1", ACTIONS_SHOWN[shown])
     .attrs({ "aria-hidden": "true" })
     .children(
       h.button

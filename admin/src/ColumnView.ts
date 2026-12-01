@@ -20,7 +20,7 @@ const Item = (h: H, entry: Entry, state: ItemState) =>
       h.span.class("min-w-0 flex-1").children(EntryLabel(h, entry, state === "selected")),
       entry._tag === "Folder" && !entry.share && h.span.class("sr-only").children(", folder"),
       state === "open" && h.span.class("sr-only").children(", open"),
-      RowActions(h, entry, state === "selected"),
+      RowActions(h, entry, "collapsed"),
       entry._tag === "Folder" && Icon(h, "chevron", `size-3 ${state === "selected" ? "" : "text-muted-foreground"}`)
     );
 
@@ -34,7 +34,7 @@ const Column = (
   const entries = loaded._tag === "Loaded" ? sortEntries(loaded.listing.entries, sort) : [];
   return h.div
     .key(`column:${prefix}`)
-    .class("h-full w-[220px] shrink-0 overflow-y-auto border-r py-1")
+    .class("h-full w-[240px] shrink-0 overflow-y-auto border-r py-1")
     .attrs({ role: "listbox", "aria-label": prefix === "" ? "share" : nameOf(prefix), "aria-describedby": "keyboard-help" })
     .children(
       loaded._tag === "Loading"

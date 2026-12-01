@@ -26,3 +26,9 @@ export const ADMIN_PATH = "admin";
 
 /** Namespace that the bucket lifecycle rule empties after 30 days. */
 export const JUNK_NS = "junk";
+
+const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+
+/** URL path of a share: `/<prefix>` for sites (`index.html`), `/<prefix><entry>` otherwise. Each segment is encoded. */
+export const publicPath = (prefix: string, entry: string) =>
+  `/${encodePath(prefix)}${entry === "index.html" ? "" : encodePath(entry)}`;
